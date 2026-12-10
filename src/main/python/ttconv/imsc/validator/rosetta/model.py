@@ -212,12 +212,12 @@ class StartOfMedia(TimeElement):
   qname = QName(ROSETTA, "startOfMedia")
 
 # ISO 8601 combined date and time (YYYY-MM-DDThh:mm:ss), with optional fraction
-# of a second and optional UTC designator or offset
+# of a second, in UTC (designated by Z or +00:00)
 _ISO8601_RE = re.compile(
   r"(?P<year>\d{4})-(?P<month>\d{2})-(?P<day>\d{2})"
   r"T"
   r"(?P<hour>\d{2})(?::(?P<minute>\d{2})(?::(?P<second>\d{2})(?:[.,]\d+)?)?)?"
-  r"(?P<tz>Z|[+-]\d{2}(?::\d{2})?)?"
+  r"(?:Z|\+00:00)"
 )
 
 def _is_iso8601_datetime(text: str) -> bool:
@@ -235,21 +235,16 @@ def _is_iso8601_datetime(text: str) -> bool:
     return minute == 0 and second == 0
   if hour > 23:
     return False
-  tz = m["tz"]
-  if tz is not None and tz != "Z":
-    digits = tz[1:].replace(":", "")
-    if int(digits[:2]) > 23 or (len(digits) > 2 and int(digits[2:]) > 59):
-      return False
   return True
 
 class DateElement(MetadataTextElement):
-  '''An element whose text is an ISO 8601 combined date and time'''
+  '''An element whose text is an ISO 8601 combined date and time in UTC'''
 
   def validate_contents(self, element: IS.Element, ctx: IMSCValidationContext):
     super().validate_contents(element, ctx)
     text = "".join(c.value for c in element.get_children() if isinstance(c, IS.Text))
     if not _is_iso8601_datetime(text):
-      ctx.event_handler.error("rosetta:%s shall be an ISO 8601 combined date and time (line %s)",
+      ctx.event_handler.error("rosetta:%s shall be an ISO 8601 combined date and time in UTC (line %s)",
         self.qname.local_name, element.get_line_number())
 
 class Created(DateElement):
