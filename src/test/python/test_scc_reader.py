@@ -1743,5 +1743,78 @@ Scenarist_SCC V1.0
     text = "".join(list(span)[0].get_text() for span in p_list[0] if isinstance(span, Span))
     self.assertEqual("Ab  Cd", text)
 
+  def test_scc_paint_on_backspace_shows_the_erased_character_until_the_code(self):
+    # CTA-608-E B.12: BS erases the character to the left; the character is on screen until then
+    scc_content = """\
+Scenarist_SCC V1.0
+
+00:00:00:00	9429 9429 1540 1540 c162 a180
+
+00:00:02:00	94a1 94a1
+
+00:00:04:00	942c 942c
+"""
+
+    doc = to_model(scc_content)
+
+    p_list = list(list(doc.get_body())[0])
+    texts = ["".join(list(span)[0].get_text() for span in p if isinstance(span, Span)) for p in p_list]
+    self.assertEqual(["Ab!", "Ab"], texts)
+    self.assertEqual(p_list[0].get_end(), p_list[1].get_begin())
+
+
+  def test_scc_paint_on_extended_character_does_not_end_the_paragraph(self):
+    # an extended character replaces the character before it, it is not a BS that ends the paragraph
+    scc_content = """\
+Scenarist_SCC V1.0
+
+00:00:00:00	9429 9429 1540 1540 c180 9220 c280
+
+00:00:04:00	942c 942c
+"""
+
+    doc = to_model(scc_content)
+
+    p_list = list(list(doc.get_body())[0])
+    self.assertEqual(1, len(p_list))
+    self.assertEqual("\u00c1B", "".join(list(span)[0].get_text() for span in p_list[0] if isinstance(span, Span)))
+
+  def test_scc_fifth_row_replaces_the_oldest_row(self):
+    # CTA-608-E C.5: a caption memory has four rows at most, a fifth row replaces the oldest one
+    scc_content = """\
+Scenarist_SCC V1.0
+
+00:00:00:00	9420 9420 94ae 94ae 9140 9140 c180 9240 9240 c280 1540 1540 4380 1640 1640 c480 9740 9740 4580 942f 942f
+"""
+
+    doc = to_model(scc_content)
+
+    p_list = list(list(doc.get_body())[0])
+    self.assertEqual(1, len(p_list))
+    texts = [list(span)[0].get_text() for span in p_list[0] if isinstance(span, Span)]
+    self.assertEqual(["B", "C", "D", "E"], texts)
+
+  def test_scc_paint_on_paragraph_starts_in_its_own_region(self):
+    # a paint-on paragraph that starts on a lower row than an earlier one must not be placed in the (taller)
+    # region of that one, whose content starts at the top of it: the rows would move up
+    scc_content = """\
+Scenarist_SCC V1.0
+
+00:00:00:00	9429 9429 9240 9240 c180 1540 1540 c280
+
+00:00:02:00	9240 9240 1640 1640 4380
+
+00:00:04:00	942c 942c
+"""
+
+    doc = to_model(scc_content)
+
+    p_list = list(list(doc.get_body())[0])
+    last = p_list[-1]
+    self.assertEqual(["B", "C"], [list(span)[0].get_text() for span in last if isinstance(span, Span)])
+    first_origin = p_list[0].get_region().get_style(StyleProperties.Origin)
+    last_origin = last.get_region().get_style(StyleProperties.Origin)
+    self.assertGreater(last_origin.y.value, first_origin.y.value)
+
 if __name__ == '__main__':
   unittest.main()
