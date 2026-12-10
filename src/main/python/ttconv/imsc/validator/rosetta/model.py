@@ -211,22 +211,46 @@ class StartOfProgramme(TimeElement):
 class StartOfMedia(TimeElement):
   qname = QName(ROSETTA, "startOfMedia")
 
-_DATE_RE = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:[0-5]\d:[0-5]\d\.\d{3}Z")
+# ISO 8601 combined date and time (YYYY-MM-DDThh:mm:ss), with optional fraction
+# of a second and optional UTC designator or offset
+_ISO8601_RE = re.compile(
+  r"(?P<year>\d{4})-(?P<month>\d{2})-(?P<day>\d{2})"
+  r"T"
+  r"(?P<hour>\d{2})(?::(?P<minute>\d{2})(?::(?P<second>\d{2})(?:[.,]\d+)?)?)?"
+  r"(?P<tz>Z|[+-]\d{2}(?::\d{2})?)?"
+)
+
+def _is_iso8601_datetime(text: str) -> bool:
+  m = _ISO8601_RE.fullmatch(text)
+  if m is None:
+    return False
+  try:
+    datetime.date(int(m["year"]), int(m["month"]), int(m["day"]))
+  except ValueError:
+    return False
+  hour, minute, second = int(m["hour"]), int(m["minute"] or 0), int(m["second"] or 0)
+  if minute > 59 or second > 60:
+    return False
+  if hour == 24:
+    return minute == 0 and second == 0
+  if hour > 23:
+    return False
+  tz = m["tz"]
+  if tz is not None and tz != "Z":
+    digits = tz[1:].replace(":", "")
+    if int(digits[:2]) > 23 or (len(digits) > 2 and int(digits[2:]) > 59):
+      return False
+  return True
 
 class DateElement(MetadataTextElement):
-  '''An element whose text is a UTC date and time in YYYY-MM-DDTHH:MM:SS.SSSZ format'''
+  '''An element whose text is an ISO 8601 combined date and time'''
 
   def validate_contents(self, element: IS.Element, ctx: IMSCValidationContext):
     super().validate_contents(element, ctx)
     text = "".join(c.value for c in element.get_children() if isinstance(c, IS.Text))
-    if _DATE_RE.fullmatch(text) is not None:
-      try:
-        datetime.datetime.strptime(text, "%Y-%m-%dT%H:%M:%S.%fZ")
-        return
-      except ValueError:
-        pass
-    ctx.event_handler.error("rosetta:%s shall be a UTC date and time in YYYY-MM-DDTHH:MM:SS.SSSZ format (line %s)",
-      self.qname.local_name, element.get_line_number())
+    if not _is_iso8601_datetime(text):
+      ctx.event_handler.error("rosetta:%s shall be an ISO 8601 combined date and time (line %s)",
+        self.qname.local_name, element.get_line_number())
 
 class Created(DateElement):
   qname = QName(ROSETTA, "created")
