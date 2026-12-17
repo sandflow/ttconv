@@ -379,19 +379,31 @@ class ValidateNBCU053SubcommandTest(unittest.TestCase):
     with tempfile.TemporaryDirectory() as directory:
       path = os.path.join(directory, "config.json")
       with open(path, "w") as f:
-        f.write('{"nbcu053": {"frame_rate": "25"}}')
+        f.write('{"nbcu053": {"frame_rate": "25", "aspect_ratio": "2.39"}}')
       # the frame rate of the file, 25, is not the frame rate of the document
       code, _ = self._validate(self._VALID_DOCUMENT, "--config", self._CONFIG, "--config_file", path)
     self.assertEqual(code, 1)
 
-  def test_missing_configuration_uses_defaults(self):
-    # without a configuration, the frame rate is inferred from the document, which is SDR and has no vertical text
-    self.assertEqual(self._validate("src/test/resources/ttml/nbcu/valid/nbcu053-25-sdr.ttml"), (0, ""))
-
-  def test_missing_configuration_with_vertical_text_fails(self):
+  def test_missing_configuration_exits(self):
+    # the aspect ratio is required
     code, stderr = self._validate(self._VALID_DOCUMENT)
+    self.assertNotIn(code, (0, 1, None))
+    self.assertIn("Compulsory configuration field missing: aspect_ratio", stderr)
+
+  def test_missing_aspect_ratio_exits(self):
+    code, stderr = self._validate(self._VALID_DOCUMENT, "--config", '{"nbcu053": {"frame_rate": "23.98", "hdr": true}}')
+    self.assertNotIn(code, (0, 1, None))
+    self.assertIn("Compulsory configuration field missing: aspect_ratio", stderr)
+
+  def test_bad_aspect_ratio_exits(self):
+    code, stderr = self._validate(self._VALID_DOCUMENT, "--config", '{"nbcu053": {"hdr": true, "aspect_ratio": "2.4"}}')
+    self.assertNotIn(code, (0, 1, None))
+    self.assertIn("aspect_ratio shall be one of", stderr)
+
+  def test_unexpected_aspect_ratio_fails(self):
+    code, stderr = self._validate(self._VALID_DOCUMENT, "--config", '{"nbcu053": {"hdr": true, "aspect_ratio": "1.78"}}')
     self.assertEqual(code, 1)
-    self.assertIn("aspect_ratio parameter SHALL be specified", stderr)
+    self.assertIn("ttp:displayAspectRatio SHALL be within 1% of the aspect_ratio parameter", stderr)
 
   def test_missing_frame_rate_is_inferred(self):
     self.assertEqual(
@@ -405,13 +417,13 @@ class ValidateNBCU053SubcommandTest(unittest.TestCase):
     self.assertIn("is not the expected frame rate", stderr)
 
   def test_bad_frame_rate_exits(self):
-    code, stderr = self._validate(self._VALID_DOCUMENT, "--config", '{"nbcu053": {"frame_rate": 30}}')
+    code, stderr = self._validate(self._VALID_DOCUMENT, "--config", '{"nbcu053": {"frame_rate": 30, "aspect_ratio": "2.39"}}')
     self.assertNotIn(code, (0, None))
     self.assertIn("frame_rate shall be one of", stderr)
 
   def test_numeric_frame_rate_exits(self):
     # the frame rate is a string, even if it looks like a number
-    code, stderr = self._validate(self._VALID_DOCUMENT, "--config", '{"nbcu053": {"frame_rate": 23.98}}')
+    code, stderr = self._validate(self._VALID_DOCUMENT, "--config", '{"nbcu053": {"frame_rate": 23.98, "aspect_ratio": "2.39"}}')
     self.assertNotIn(code, (0, None))
     self.assertIn("frame_rate shall be one of", stderr)
 

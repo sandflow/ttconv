@@ -438,13 +438,19 @@ Examples:
 
 ### NBCU-053 validator configuration (`"nbcu053"`)
 
-The configuration is required by the `nbcu053` model.
+The configuration is required by the `nbcu053` model, and must include `aspect_ratio`.
 
 #### frame_rate
 
-`"frame_rate": "23.98" | "25" | "29.97"`
+`"frame_rate": null | "23.98" | "25" | "29.97"`
 
-Frame rate of the document, as a string. Required.
+Expected frame rate of the document, as a string. The document is invalid if its frame rate, given by
+`ttp:frameRate` and `ttp:frameRateMultiplier`, is not `frame_rate`.
+
+If `frame_rate` is `null` or absent, the frame rate is inferred from the document, which must still use one of the
+permitted frame rates.
+
+Default: `null`
 
 #### hdr
 
@@ -456,11 +462,13 @@ Default: `false`
 
 #### aspect_ratio
 
-`"aspect_ratio": null | "2.66" | "2.55" | "2.40" | "2.39" | "2.35" | "2.20" | "2.15" | "2.00" | "1.90" | "1.85" | "1.78" | "1.66" | "1.65" | "1.50" | "1.47" | "1.44" | "1.37" | "1.33" | "0.56" | "0.80" | "1.00"`
+`"aspect_ratio": "2.66" | "2.55" | "2.40" | "2.39" | "2.35" | "2.20" | "2.15" | "2.00" | "1.90" | "1.85" | "1.78" | "1.66" | "1.65" | "1.50" | "1.47" | "1.44" | "1.37" | "1.33" | "0.56" | "0.80" | "1.00"`
 
-Display aspect ratio of the media, as a string, or `null` if unspecified. It is required if the document has vertical text.
+Display aspect ratio of the media, as a string. Required.
 
-Default: `null`
+The document is invalid if `ttp:displayAspectRatio` is absent from the `tt` element, or if its value is not within 1%
+of `aspect_ratio`, e.g. `ttp:displayAspectRatio="16 9"` (1.778) matches `"1.78"` and `ttp:displayAspectRatio="11 8"`
+(1.375) matches `"1.37"`.
 
 ## Library
 

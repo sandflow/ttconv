@@ -551,7 +551,8 @@ def validate(args) -> int:
     try:
       config = read_config_from_json(config_class, json_config_data)
       if config is None:
-        config = config_class()
+        # rejects a configuration that has compulsory fields
+        config = config_class.parse({})
     except ValueError as e:
       die(f"invalid {config_class.name()} configuration: {' '.join(str(arg) for arg in e.args)}")
 

@@ -49,6 +49,7 @@ import ttconv.imsc.validator.imsc11_model as imsc11_model
 import ttconv.imsc.validator.imsc11_validator as imsc11_validator
 import ttconv.imsc.validator.infoset as IS
 import ttconv.imsc.validator.other_attributes as other_attrs
+import ttconv.imsc.validator.style_attributes as style_attrs
 
 class PermittedFrameRate(Enum):
   '''The frame rates permitted by NBCU-053'''
@@ -82,17 +83,23 @@ class PermittedFrameRate(Enum):
     raise ValueError(f"`{text}` is not a permitted frame rate")
 
 def _validate_root_parameters(root: IS.Element, expected_frame_rate: Optional[PermittedFrameRate],
-                              aspect_ratio: typing.Optional[AspectRatio],
+                              aspect_ratio: AspectRatio,
                               event_handler: EventHandler):
   dar_attr = root.get_attribute(other_attrs.DisplayAspectRatioAttribute.qname)
-  if dar_attr is not None and aspect_ratio is not None:
+  if dar_attr is None:
+    event_handler.error("ttp:displayAspectRatio SHALL be present on the <tt> element")
+  else:
     dar = other_attrs.DisplayAspectRatioAttribute.extract(dar_attr.value)
-    dar_value = f"{float(dar):.2f}"
-    if dar_value != aspect_ratio.value:
+    if not aspect_ratio.matches(dar):
       event_handler.error(
-        f"ttp:displayAspectRatio SHALL match the aspect_ratio parameter '{aspect_ratio.value}', "
-        f"found '{dar_attr.value}' ('{dar_value}')"
+        f"ttp:displayAspectRatio SHALL be within {float(_ASPECT_RATIO_TOLERANCE):.0%} of the aspect_ratio parameter "
+        f"'{aspect_ratio.value}', found '{dar_attr.value}' ('{round(float(dar), 4):g}')"
       )
+
+  for qname in (style_attrs.Origin.qname, other_attrs.ExtentAttribute.qname):
+    attr = root.get_attribute(qname)
+    if attr is not None:
+      event_handler.error(f"tts:{qname.local_name} SHALL NOT be present on the <tt> element, found '{attr.value}'")
 
   time_base_attr = root.get_attribute(other_attrs.TimeBaseAttribute.qname)
   if time_base_attr is not None and \
@@ -131,27 +138,15 @@ _EXPECTED_FONT_SIZE = styles.LengthType(80/15, styles.LengthType.Units.rh)  # tt
 _EXPECTED_LUMINANCE_GAIN = 1.5
 _EXPECTED_FONT_SIZE_CHARACTER_BASED = styles.LengthType(100/15, styles.LengthType.Units.rh)  # tts:fontSize="100%" of 15 rows
 _EXPECTED_ORIGIN = styles.CoordinateType(
-  x=styles.LengthType(2.5, styles.LengthType.Units.pct),
+  x=styles.LengthType(5, styles.LengthType.Units.pct),
   y=styles.LengthType(15, styles.LengthType.Units.pct)
-)  # tts:origin="2.5% 15%"
+)  # tts:origin="5% 15%"
 _EXPECTED_EXTENT = styles.ExtentType(
-  width=styles.LengthType(95, styles.LengthType.Units.pct),
+  width=styles.LengthType(90, styles.LengthType.Units.pct),
   height=styles.LengthType(70, styles.LengthType.Units.pct)
-)  # tts:extent="95% 70%"
+)  # tts:extent="90% 70%"
 
 _VERTICAL_REGION_IDS = frozenset(["Region_Vertical_Left", "Region_Vertical_Right"])
-
-def _make_pct_origin(x: float, y: float) -> styles.CoordinateType:
-  return styles.CoordinateType(
-    x=styles.LengthType(x, styles.LengthType.Units.pct),
-    y=styles.LengthType(y, styles.LengthType.Units.pct)
-  )
-
-def _make_pct_extent(w: float, h: float) -> styles.ExtentType:
-  return styles.ExtentType(
-    width=styles.LengthType(w, styles.LengthType.Units.pct),
-    height=styles.LengthType(h, styles.LengthType.Units.pct)
-  )
 
 def _format_percent(value: float) -> str:
   '''Formats `value` as a percentage with at most two decimals'''
@@ -177,8 +172,11 @@ def _format_extent(extent: typing.Optional[styles.ExtentType]) -> str:
     return str(None)
   return f"{_format_length(extent.width)} {_format_length(extent.height)}"
 
+# maximum difference between a display aspect ratio and the AspectRatio it matches, relative to the AspectRatio
+_ASPECT_RATIO_TOLERANCE = Fraction(1, 100)
+
 class AspectRatio(Enum):
-  '''Display aspect ratio groups defined by NBCU-053 section 4.3.'''
+  '''Display aspect ratios of the video against which the document was mastered'''
   RATIO_2_66 = "2.66"
   RATIO_2_55 = "2.55"
   RATIO_2_40 = "2.40"
@@ -201,6 +199,14 @@ class AspectRatio(Enum):
   RATIO_0_80 = "0.80"  # 4:5
   RATIO_1_00 = "1.00"  # 1:1
 
+  def __init__(self, text: str):
+    # the aspect ratio as a fraction, e.g., 239/100 for "2.39"
+    self.fraction = Fraction(text)
+
+  def matches(self, ratio: Fraction) -> bool:
+    '''Returns whether `ratio` is within `_ASPECT_RATIO_TOLERANCE` of the aspect ratio'''
+    return abs(ratio - self.fraction) <= self.fraction * _ASPECT_RATIO_TOLERANCE
+
 def _decode_frame_rate(value: typing.Optional[str]) -> typing.Optional[PermittedFrameRate]:
   if value is None:
     return None
@@ -213,10 +219,7 @@ def _decode_frame_rate(value: typing.Optional[str]) -> typing.Optional[Permitted
 
   raise ValueError(f"frame_rate shall be one of {', '.join(json.dumps(r.text) for r in PermittedFrameRate)}, not {json.dumps(value)}")
 
-def _decode_aspect_ratio(value: typing.Optional[str]) -> typing.Optional[AspectRatio]:
-  if value is None:
-    return None
-
+def _decode_aspect_ratio(value: str) -> AspectRatio:
   if isinstance(value, str):
     for ratio in AspectRatio:
       if ratio.value == value:
@@ -232,38 +235,15 @@ class NBCU053ValidatorConfiguration(ModuleConfiguration):
   def name(cls):
     return "nbcu053"
 
+  # display aspect ratio of the media, as one of the strings of NBCU-053, e.g. "2.39". Required: ttp:displayAspectRatio SHALL
+  # be within 1% of it.
+  aspect_ratio: AspectRatio = field(metadata={"decoder": _decode_aspect_ratio})
+
   # frame rate of the document: None, "23.98", "25" or "29.97"
   frame_rate: Optional[PermittedFrameRate] = field(default=None, metadata={"decoder": _decode_frame_rate})
 
   # the document is an HDR document
   hdr: bool = field(default=False, metadata={"decoder": bool})
-
-  # display aspect ratio of the media, as a string, e.g. "2.39". It is required if the document has vertical text.
-  aspect_ratio: typing.Optional[AspectRatio] = field(default=None, metadata={"decoder": _decode_aspect_ratio})
-
-_EXPECTED_VERT_REGION_DIMS = {
-  AspectRatio.RATIO_2_66: (_make_pct_origin(5, 23), _make_pct_extent(88, 54)),
-  AspectRatio.RATIO_2_55: (_make_pct_origin(5, 21), _make_pct_extent(88, 60)),
-  AspectRatio.RATIO_2_40: (_make_pct_origin(5, 19), _make_pct_extent(88, 62)),
-  AspectRatio.RATIO_2_39: (_make_pct_origin(5, 19), _make_pct_extent(88, 62)),
-  AspectRatio.RATIO_2_35: (_make_pct_origin(5, 19), _make_pct_extent(88, 62)),
-  AspectRatio.RATIO_2_20: (_make_pct_origin(5, 16), _make_pct_extent(88, 72)),
-  AspectRatio.RATIO_2_15: (_make_pct_origin(5, 16), _make_pct_extent(88, 72)),
-  AspectRatio.RATIO_2_00: (_make_pct_origin(5, 12), _make_pct_extent(88, 78)),
-  AspectRatio.RATIO_1_90: (_make_pct_origin(5, 10), _make_pct_extent(88, 80)),
-  AspectRatio.RATIO_1_85: (_make_pct_origin(5, 10), _make_pct_extent(88, 80)),
-  AspectRatio.RATIO_1_78: (_make_pct_origin(5, 10), _make_pct_extent(88, 80)),
-  AspectRatio.RATIO_1_66: (_make_pct_origin(8.5, 10), _make_pct_extent(81, 80)),
-  AspectRatio.RATIO_1_65: (_make_pct_origin(8.5, 10), _make_pct_extent(81, 80)),
-  AspectRatio.RATIO_1_50: (_make_pct_origin(13, 10), _make_pct_extent(72, 80)),
-  AspectRatio.RATIO_1_47: (_make_pct_origin(13, 10), _make_pct_extent(72, 80)),
-  AspectRatio.RATIO_1_44: (_make_pct_origin(14, 10), _make_pct_extent(70, 80)),
-  AspectRatio.RATIO_1_37: (_make_pct_origin(16, 10), _make_pct_extent(67, 80)),
-  AspectRatio.RATIO_1_33: (_make_pct_origin(17, 10), _make_pct_extent(65, 80)),
-  AspectRatio.RATIO_0_56: (_make_pct_origin(16, 10), _make_pct_extent(68, 80)),
-  AspectRatio.RATIO_0_80: (_make_pct_origin(14, 10), _make_pct_extent(72, 80)),
-  AspectRatio.RATIO_1_00: (_make_pct_origin(10, 10), _make_pct_extent(80, 80)),
-}
 
 
 _CHARACTER_BASED_LANGUAGES = frozenset([
@@ -343,12 +323,7 @@ def _validate_styles(element: model.ContentElement, hdr: bool, event_handler: Ev
       f"{elem_name}: tts:shear SHALL NOT be used and tts:fontStyle=\"italic\" used instead."
     )
 
-def _validate_doc_styles(
-  doc: model.ContentDocument,
-  expected_vert_pos: typing.Optional[typing.Tuple[styles.CoordinateType, styles.ExtentType]],
-  hdr: bool,
-  event_handler: EventHandler
-):
+def _validate_doc_styles(doc: model.ContentDocument, hdr: bool, event_handler: EventHandler):
   # currently unreachable since the IMSC 1.1 should already rejects
   # tts:writingMode outside <region>.
   body = doc.get_body()
@@ -382,39 +357,27 @@ def _validate_doc_styles(
     writing_mode = region.get_style(styles.StyleProperties.WritingMode)
     is_vertical_region = region_id in _VERTICAL_REGION_IDS
     is_vertical_writing = writing_mode == styles.WritingModeType.tbrl
+
+    if is_vertical_region != is_vertical_writing:
+      event_handler.error(
+        f"Region '{region_id}': tts:writingMode SHALL be 'tbrl' if "
+        f"xml:id 'Region_Vertical_Left' or 'Region_Vertical_Right', and vice versa"
+      )
+
+    # all regions, including vertical text regions, have the same position
     origin = region.get_style(styles.StyleProperties.Origin)
+    if origin != _EXPECTED_ORIGIN:
+      event_handler.error(
+        f"Region '{region_id}': tts:origin SHALL be '{_format_origin(_EXPECTED_ORIGIN)}', "
+        f"found '{_format_origin(origin)}'"
+      )
+
     extent = region.get_style(styles.StyleProperties.Extent)
-
-    if is_vertical_region or is_vertical_writing:
-
-      if not (is_vertical_region and is_vertical_writing):
-        event_handler.error(
-          f"Region '{region_id}': tts:writingMode SHALL be 'tbrl' if "
-          f"xml:id 'Region_Vertical_Left' or 'Region_Vertical_Right', and vice vera"
-        )
-
-      if expected_vert_pos is None:
-        event_handler.error(
-          f"Region '{region_id}': aspect_ratio parameter SHALL be specified when vertical text is present."
-        )
-      elif (origin, extent) != expected_vert_pos:
-        expected_origin, expected_extent = expected_vert_pos
-        event_handler.error(
-          f"Region '{region_id}': tts:origin/tts:extent SHALL be origin='{_format_origin(expected_origin)}' "
-          f"extent='{_format_extent(expected_extent)}' for the specified aspect ratio, "
-          f"found origin='{_format_origin(origin)}' extent='{_format_extent(extent)}'"
-        )
-    else:
-      if origin != _EXPECTED_ORIGIN:
-        event_handler.error(
-          f"Region '{region_id}': tts:origin SHALL be '{_format_origin(_EXPECTED_ORIGIN)}', "
-          f"found '{_format_origin(origin)}'"
-        )
-      if extent != _EXPECTED_EXTENT:
-        event_handler.error(
-          f"Region '{region_id}': tts:extent SHALL be '{_format_extent(_EXPECTED_EXTENT)}', "
-          f"found '{_format_extent(extent)}'"
-        )
+    if extent != _EXPECTED_EXTENT:
+      event_handler.error(
+        f"Region '{region_id}': tts:extent SHALL be '{_format_extent(_EXPECTED_EXTENT)}', "
+        f"found '{_format_extent(extent)}'"
+      )
 
 # minimum duration of a subtitle on screen, in seconds
 _MIN_SUBTITLE_DURATION = Fraction(5, 6)
@@ -429,15 +392,16 @@ def validate(
 
   `f` must be a valid IMSC 1.1 document, and validation stops at the first failure of the IMSC 1.1 model.
 
-  `config.aspect_ratio` SHALL be provided if the document contains vertical text regions.
+  `config` is required, and ttp:displayAspectRatio SHALL be within 1% of `config.aspect_ratio`.
 
   `progress_callback` is called with the fraction, between 0 and 1, of the validation that is completed.
   '''
 
-  if config is None:
-    config = NBCU053ValidatorConfiguration()
-  elif not isinstance(config, NBCU053ValidatorConfiguration):
+  if not isinstance(config, NBCU053ValidatorConfiguration):
     raise ValueError(f"the {NBCU053ValidatorConfiguration.name()} model requires an {NBCU053ValidatorConfiguration.__name__}")
+
+  if not isinstance(config.aspect_ratio, AspectRatio):
+    raise ValueError(f"the {NBCU053ValidatorConfiguration.name()} model requires an aspect_ratio")
 
   expected_frame_rate = config.frame_rate
   hdr = config.hdr
@@ -471,12 +435,7 @@ def validate(
 
     _validate_root_parameters(infoset.root, expected_frame_rate, aspect_ratio, counting_handler)
 
-    if infoset.root.get_attribute(other_attrs.DisplayAspectRatioAttribute.qname) is not None:
-      expected_vert_pos = (_EXPECTED_ORIGIN, _EXPECTED_EXTENT)
-    else:
-      expected_vert_pos = _EXPECTED_VERT_REGION_DIMS[aspect_ratio] if aspect_ratio is not None else None
-
-    _validate_doc_styles(doc, expected_vert_pos, hdr, counting_handler)
+    _validate_doc_styles(doc, hdr, counting_handler)
 
     isd_event_handler = ContextEventHandler(counting_handler)
     for i, (isd_time, isd) in enumerate(isd_sequence):
