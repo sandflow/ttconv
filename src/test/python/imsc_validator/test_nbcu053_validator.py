@@ -88,13 +88,13 @@ class NBCU053ValidatorConfigurationTests(unittest.TestCase):
 
   def test_aspect_ratio_values_have_two_decimals(self):
     for ratio in AspectRatio:
-      with self.subTest(ratio.value):
-        self.assertRegex(ratio.value, r"^\d\.\d\d$")
+      with self.subTest(ratio.text):
+        self.assertRegex(ratio.text, r"^\d\.\d\d$")
 
   def test_aspect_ratios(self):
     for ratio in AspectRatio:
-      with self.subTest(ratio.value):
-        self.assertEqual(NBCU053ValidatorConfiguration.parse({"frame_rate": "25", "aspect_ratio": ratio.value}).aspect_ratio, ratio)
+      with self.subTest(ratio.text):
+        self.assertEqual(NBCU053ValidatorConfiguration.parse({"frame_rate": "25", "aspect_ratio": ratio.text}).aspect_ratio, ratio)
 
   def test_aspect_ratio_is_required(self):
     for config in ({}, {"frame_rate": "25", "hdr": True}, json.loads('{"frame_rate": "25", "aspect_ratio": null}')):
@@ -186,48 +186,46 @@ class NBCU053ValidatorDocumentTests(unittest.TestCase):
     self.assertInvalid(
       "src/test/resources/ttml/nbcu/valid/nbcu053-2398-hdr-ja.ttml",
       NBCU053ValidatorConfiguration(frame_rate=PermittedFrameRate.FPS_23_98, hdr=True, aspect_ratio=AspectRatio.RATIO_1_78),
-      "ttp:displayAspectRatio SHALL be within 1% of the aspect_ratio parameter '1.78', found '239 100' ('2.39')"
+      "ttp:displayAspectRatio SHALL be '16 9' for the aspect_ratio parameter '1.78', found '239 100' ('2.39')"
     )
 
-  def test_display_aspect_ratio_tolerance(self):
-    # ttp:displayAspectRatio is within 1% of the aspect_ratio parameter
+  def test_display_aspect_ratio_mapping(self):
+    # ttp:displayAspectRatio SHALL be exactly the fraction mapped to the aspect_ratio parameter
     with open("src/test/resources/ttml/nbcu/valid/nbcu053-2398-hdr-ja.ttml", "rb") as f:
       doc = f.read()
     self.assertEqual(doc.count(b'ttp:displayAspectRatio="239 100"'), 1)
 
     for dar, aspect_ratio, expected in (
       ("239 100", AspectRatio.RATIO_2_39, True),
-      ("2048 858", AspectRatio.RATIO_2_39, True),    # 2.387
-      ("12 5", AspectRatio.RATIO_2_39, True),        # 2.40
-      ("239 100", AspectRatio.RATIO_2_40, True),
-      ("235 100", AspectRatio.RATIO_2_39, False),
-      ("16 9", AspectRatio.RATIO_1_78, True),        # 1.778
+      ("478 200", AspectRatio.RATIO_2_39, True),
+      ("2048 858", AspectRatio.RATIO_2_39, False),
+      ("12 5", AspectRatio.RATIO_2_39, False),
+      ("239 100", AspectRatio.RATIO_2_40, False),
+      ("266 100", AspectRatio.RATIO_2_66, True),
+      ("8 3", AspectRatio.RATIO_2_66, False),
+      ("16 9", AspectRatio.RATIO_1_78, True),
       ("1920 1080", AspectRatio.RATIO_1_78, True),
-      ("185 100", AspectRatio.RATIO_1_78, False),
-      ("4096 2160", AspectRatio.RATIO_1_90, True),   # 1.896
-      ("11 8", AspectRatio.RATIO_1_37, True),        # 1.375
-      ("5 3", AspectRatio.RATIO_1_66, True),         # 1.667
-      ("8 3", AspectRatio.RATIO_2_66, True),         # 2.667
-      ("4 3", AspectRatio.RATIO_1_33, True),         # 1.333
-      ("9 16", AspectRatio.RATIO_0_56, True),        # 0.5625
-      ("202 100", AspectRatio.RATIO_2_00, True),     # exactly 1%
-      ("198 100", AspectRatio.RATIO_2_00, True),     # exactly 1%
-      ("2021 1000", AspectRatio.RATIO_2_00, False),  # 1.05%
-      ("1979 1000", AspectRatio.RATIO_2_00, False),  # 1.05%
+      ("178 100", AspectRatio.RATIO_1_78, False),
+      ("4 3", AspectRatio.RATIO_1_33, True),
+      ("133 100", AspectRatio.RATIO_1_33, False),
+      ("9 16", AspectRatio.RATIO_0_56, True),
+      ("56 100", AspectRatio.RATIO_0_56, False),
+      ("4 5", AspectRatio.RATIO_0_80, True),
+      ("1 1", AspectRatio.RATIO_1_00, True),
     ):
-      with self.subTest(dar=dar, aspect_ratio=aspect_ratio.value):
+      with self.subTest(dar=dar, aspect_ratio=aspect_ratio.text):
         errors = _ErrorCollector()
         config = NBCU053ValidatorConfiguration(frame_rate=PermittedFrameRate.FPS_23_98, hdr=True, aspect_ratio=aspect_ratio)
         is_valid = validate(io.BytesIO(doc.replace(b'"239 100"', f'"{dar}"'.encode())), config, errors)
         self.assertEqual(is_valid, expected, errors.errors)
         if not expected:
-          self.assertTrue(any("ttp:displayAspectRatio SHALL be within 1%" in e for e in errors.errors), errors.errors)
+          self.assertTrue(any("ttp:displayAspectRatio SHALL be" in e for e in errors.errors), errors.errors)
 
   def test_2398_hdr_ja_bad_display_aspect_ratio_doc(self):
     self.assertInvalid(
       "src/test/resources/ttml/nbcu/invalid/nbcu053-2398-hdr-ja-bad-display-aspect-ratio.ttml",
       self._CONFIG_2398_HDR,
-      "ttp:displayAspectRatio SHALL be within 1% of the aspect_ratio parameter '2.39', found '185 100' ('1.85')"
+      "ttp:displayAspectRatio SHALL be '239 100' for the aspect_ratio parameter '2.39', found '185 100' ('1.85')"
     )
 
   def test_2398_hdr_ja_missing_display_aspect_ratio_doc(self):

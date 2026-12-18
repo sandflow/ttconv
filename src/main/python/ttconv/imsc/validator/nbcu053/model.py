@@ -92,8 +92,8 @@ def _validate_root_parameters(root: IS.Element, expected_frame_rate: Optional[Pe
     dar = other_attrs.DisplayAspectRatioAttribute.extract(dar_attr.value)
     if not aspect_ratio.matches(dar):
       event_handler.error(
-        f"ttp:displayAspectRatio SHALL be within {float(_ASPECT_RATIO_TOLERANCE):.0%} of the aspect_ratio parameter "
-        f"'{aspect_ratio.value}', found '{dar_attr.value}' ('{round(float(dar), 4):g}')"
+        f"ttp:displayAspectRatio SHALL be '{aspect_ratio.fraction.numerator} {aspect_ratio.fraction.denominator}' "
+        f"for the aspect_ratio parameter '{aspect_ratio.text}', found '{dar_attr.value}' ('{round(float(dar), 4):g}')"
       )
 
   for qname in (style_attrs.Origin.qname, other_attrs.ExtentAttribute.qname):
@@ -172,40 +172,38 @@ def _format_extent(extent: typing.Optional[styles.ExtentType]) -> str:
     return str(None)
   return f"{_format_length(extent.width)} {_format_length(extent.height)}"
 
-# maximum difference between a display aspect ratio and the AspectRatio it matches, relative to the AspectRatio
-_ASPECT_RATIO_TOLERANCE = Fraction(1, 100)
-
 class AspectRatio(Enum):
-  '''Display aspect ratios of the video against which the document was mastered'''
-  RATIO_2_66 = "2.66"
-  RATIO_2_55 = "2.55"
-  RATIO_2_40 = "2.40"
-  RATIO_2_39 = "2.39"
-  RATIO_2_35 = "2.35"
-  RATIO_2_20 = "2.20"
-  RATIO_2_15 = "2.15"
-  RATIO_2_00 = "2.00"
-  RATIO_1_90 = "1.90"
-  RATIO_1_85 = "1.85"
-  RATIO_1_78 = "1.78"
-  RATIO_1_66 = "1.66"
-  RATIO_1_65 = "1.65"
-  RATIO_1_50 = "1.50"
-  RATIO_1_47 = "1.47"
-  RATIO_1_44 = "1.44"
-  RATIO_1_37 = "1.37"
-  RATIO_1_33 = "1.33"
-  RATIO_0_56 = "0.56"  # 9:16
-  RATIO_0_80 = "0.80"  # 4:5
-  RATIO_1_00 = "1.00"  # 1:1
+  '''Display aspect ratios of the video against which the document was mastered, each with the
+  ttp:displayAspectRatio fraction that SHALL be used for it'''
+  RATIO_2_66 = ("2.66", Fraction(266, 100))
+  RATIO_2_55 = ("2.55", Fraction(255, 100))
+  RATIO_2_40 = ("2.40", Fraction(240, 100))
+  RATIO_2_39 = ("2.39", Fraction(239, 100))
+  RATIO_2_35 = ("2.35", Fraction(235, 100))
+  RATIO_2_20 = ("2.20", Fraction(220, 100))
+  RATIO_2_15 = ("2.15", Fraction(215, 100))
+  RATIO_2_00 = ("2.00", Fraction(200, 100))
+  RATIO_1_90 = ("1.90", Fraction(190, 100))
+  RATIO_1_85 = ("1.85", Fraction(185, 100))
+  RATIO_1_78 = ("1.78", Fraction(16, 9))
+  RATIO_1_66 = ("1.66", Fraction(166, 100))
+  RATIO_1_65 = ("1.65", Fraction(165, 100))
+  RATIO_1_50 = ("1.50", Fraction(150, 100))
+  RATIO_1_47 = ("1.47", Fraction(147, 100))
+  RATIO_1_44 = ("1.44", Fraction(144, 100))
+  RATIO_1_37 = ("1.37", Fraction(137, 100))
+  RATIO_1_33 = ("1.33", Fraction(4, 3))
+  RATIO_0_56 = ("0.56", Fraction(9, 16))
+  RATIO_0_80 = ("0.80", Fraction(4, 5))
+  RATIO_1_00 = ("1.00", Fraction(1, 1))
 
-  def __init__(self, text: str):
-    # the aspect ratio as a fraction, e.g., 239/100 for "2.39"
-    self.fraction = Fraction(text)
+  def __init__(self, text: str, fraction: Fraction):
+    self.text = text
+    self.fraction = fraction
 
   def matches(self, ratio: Fraction) -> bool:
-    '''Returns whether `ratio` is within `_ASPECT_RATIO_TOLERANCE` of the aspect ratio'''
-    return abs(ratio - self.fraction) <= self.fraction * _ASPECT_RATIO_TOLERANCE
+    '''Returns whether `ratio` is exactly the ttp:displayAspectRatio required for the aspect ratio'''
+    return ratio == self.fraction
 
 def _decode_frame_rate(value: typing.Optional[str]) -> typing.Optional[PermittedFrameRate]:
   if value is None:
@@ -222,10 +220,10 @@ def _decode_frame_rate(value: typing.Optional[str]) -> typing.Optional[Permitted
 def _decode_aspect_ratio(value: str) -> AspectRatio:
   if isinstance(value, str):
     for ratio in AspectRatio:
-      if ratio.value == value:
+      if ratio.text == value:
         return ratio
 
-  raise ValueError(f"aspect_ratio shall be one of {', '.join(json.dumps(r.value) for r in AspectRatio)}, not {json.dumps(value)}")
+  raise ValueError(f"aspect_ratio shall be one of {', '.join(json.dumps(r.text) for r in AspectRatio)}, not {json.dumps(value)}")
 
 @dataclass
 class NBCU053ValidatorConfiguration(ModuleConfiguration):
@@ -236,7 +234,7 @@ class NBCU053ValidatorConfiguration(ModuleConfiguration):
     return "nbcu053"
 
   # display aspect ratio of the media, as one of the strings of NBCU-053, e.g. "2.39". Required: ttp:displayAspectRatio SHALL
-  # be within 1% of it.
+  # be the fraction that corresponds to it (e.g. "2.39" -> 239 100, "1.78" -> 16 9).
   aspect_ratio: AspectRatio = field(metadata={"decoder": _decode_aspect_ratio})
 
   # frame rate of the document: None, "23.98", "25" or "29.97"
@@ -392,7 +390,7 @@ def validate(
 
   `f` must be a valid IMSC 1.1 document, and validation stops at the first failure of the IMSC 1.1 model.
 
-  `config` is required, and ttp:displayAspectRatio SHALL be within 1% of `config.aspect_ratio`.
+  `config` is required, and ttp:displayAspectRatio SHALL equal the fraction that corresponds to `config.aspect_ratio`.
 
   `progress_callback` is called with the fraction, between 0 and 1, of the validation that is completed.
   '''

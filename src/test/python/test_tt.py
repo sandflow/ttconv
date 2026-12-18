@@ -403,7 +403,7 @@ class ValidateNBCU053SubcommandTest(unittest.TestCase):
   def test_unexpected_aspect_ratio_fails(self):
     code, stderr = self._validate(self._VALID_DOCUMENT, "--config", '{"nbcu053": {"hdr": true, "aspect_ratio": "1.78"}}')
     self.assertEqual(code, 1)
-    self.assertIn("ttp:displayAspectRatio SHALL be within 1% of the aspect_ratio parameter", stderr)
+    self.assertIn("ttp:displayAspectRatio SHALL be '16 9' for the aspect_ratio parameter", stderr)
 
   def test_missing_frame_rate_is_inferred(self):
     self.assertEqual(
