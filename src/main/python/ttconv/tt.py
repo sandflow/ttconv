@@ -42,6 +42,8 @@ import ttconv.imsc.reader as imsc_reader
 import ttconv.imsc.writer as imsc_writer
 import ttconv.imsc.validator.ebuttd.model as ebuttd_model
 import ttconv.imsc.validator.imsc11_validator as imsc11_validator
+import ttconv.imsc.validator.nbcu053.model as nbcu053_model
+from ttconv.imsc.validator.nbcu053.model import NBCU053ValidatorConfiguration
 import ttconv.imsc.validator.rosetta.model as rosetta_model
 import ttconv.scc.reader as scc_reader
 import ttconv.scc.writer as scc_writer
@@ -482,6 +484,7 @@ class ValidateModels(Enum):
   '''Enumerates the models that a document can be validated against. The value of each is the name of the model, its validation
   function and its configuration class, or `None` if the model is not configurable.'''
   IMSC11TEXT = ("imsc11text", imsc11_validator.validate, None)
+  NBCU053 = ("nbcu053", nbcu053_model.validate, NBCU053ValidatorConfiguration)
   EBUTTD = ("ebuttd", ebuttd_model.validate, None)
   ROSETTA = ("rosetta", rosetta_model.validate, None)
 
@@ -548,7 +551,8 @@ def validate(args) -> int:
     try:
       config = read_config_from_json(config_class, json_config_data)
       if config is None:
-        config = config_class()
+        # rejects a configuration that has compulsory fields
+        config = config_class.parse({})
     except ValueError as e:
       die(f"invalid {config_class.name()} configuration: {' '.join(str(arg) for arg in e.args)}")
 
