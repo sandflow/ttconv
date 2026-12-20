@@ -330,20 +330,15 @@ class VttContext:
       LOGGER.debug("Skipping empty paragraph.")
 
   def finish(self):
-    """Checks and processes the last paragraph"""
+    """Set the default end time for all cues in the final unbounded ISD."""
 
-    LOGGER.debug("Check and process the last VTT paragraph.")
+    # Each region may contribute a cue when line positions are preserved.
+    for cue in reversed(self._paragraphs):
+      if cue.get_end() is not None:
+        break
 
-    if self._paragraphs and self._paragraphs[-1].get_end() is None:
-      if self._paragraphs[-1].is_only_whitespace_or_empty():
-        # if the last paragraph contains only whitespace, remove it
-        LOGGER.debug("Removing empty unbounded last paragraph.")
-        self._paragraphs.pop()
-
-      else:
-        # set default end time code
-        LOGGER.warning("Set a default end value to paragraph (begin + 10s).")
-        self._paragraphs[-1].set_end(self._paragraphs[-1].get_begin().to_seconds() + 10.0)
+      LOGGER.warning("Set a default end value to paragraph (begin + 10s).")
+      cue.set_end(cue.get_begin().to_seconds() + 10.0)
 
   def style_block(self):
     """Generated CSS INLINE STYLE Block"""

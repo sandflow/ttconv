@@ -150,6 +150,28 @@ Cool, got it, will do it by end of next week.
     vtt_from_model = vtt_writer.from_model(model, config)
     self.assertEqual(expected_vtt, vtt_from_model)
 
+  def test_unbounded_final_regions(self):
+    ttml = """<tt xmlns="http://www.w3.org/ns/ttml" xml:lang="en"
+        xmlns:tts="http://www.w3.org/ns/ttml#styling">
+      <head><layout>
+        <region xml:id="bottom" tts:origin="0% 70%" tts:extent="100% 30%"/>
+        <region xml:id="side" tts:origin="10% 10%" tts:extent="20% 60%" tts:writingMode="tbrl"/>
+      </layout></head>
+      <body><div>
+        <p region="bottom" begin="1s">First</p>
+        <p region="side" begin="2s">Second</p>
+      </div></body>
+    </tt>"""
+    doc = imsc_reader.to_model(et.ElementTree(et.fromstring(ttml)))
+    config = VTTWriterConfiguration()
+    config.line_position = True
+    result = vtt_writer.from_model(doc, config)
+
+    self.assertEqual(result.count("00:00:01.000 --> 00:00:02.000"), 1)
+    self.assertEqual(result.count("00:00:02.000 --> 00:00:12.000"), 2)
+    self.assertIn("First", result)
+    self.assertIn("Second", result)
+
   def test_vertical_position(self):
     ttml_doc_str = """<?xml version="1.0" encoding="UTF-8"?>
 <tt xml:lang="en-US" xmlns="http://www.w3.org/ns/ttml" xmlns:tts="http://www.w3.org/ns/ttml#styling" xmlns:ttp="http://www.w3.org/ns/ttml#parameter" xmlns:ttm="http://www.w3.org/ns/ttml#metadata" ttp:frameRate="24" ttp:frameRateMultiplier="1000 1001" ttp:profile="http://www.w3.org/ns/ttml/profile/imsc1/text" ttp:timeBase="media">
