@@ -429,7 +429,7 @@ class RosettaExampleTests(unittest.TestCase):
       with self.subTest(name):
         with open(os.path.join(INVALID_EXAMPLES_DIR, name), encoding="utf-8", newline="") as f:
           doc = f.read()
-        expectations = re.findall(r"EXPECT: (.*)", doc)
+        expectations = re.findall(r"EXPECT: ([^\r\n]*)", doc)
         self.assertNotEqual(expectations, [], "missing EXPECT comment")
         result, errors = _validate(doc)
         self.assertFalse(result)
