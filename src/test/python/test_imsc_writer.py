@@ -753,6 +753,25 @@ class ConfigTest(unittest.TestCase):
     xml_from_model = imsc_writer.from_model(ttml_doc, config)
     self.assertIsNone(xml_from_model.getroot().get(f"{{{xml_ns.TTP}}}contentProfiles"))
 
+  def test_seconds(self):
+    root = et.fromstring('<tt xml:lang="en" xmlns="http://www.w3.org/ns/ttml">'
+                         '<body begin="1.2443s" end="3600.000001s"/></tt>')
+    doc = imsc_reader.to_model(et.ElementTree(root))
+    for fps in (None, "30000/1001"):
+      with self.subTest(fps=fps):
+        config = imsc_config.IMSCWriterConfiguration.parse({"time_format": "seconds", "fps": fps})
+        xml = imsc_writer.from_model(doc, config)
+        body = xml.find("tt:body", {"tt": xml_ns.TTML})
+        self.assertEqual(body.get("begin"), "1.2443s")
+        self.assertEqual(body.get("end"), "3600.000001s")
+
+    context = attributes.TemporalAttributeWritingContext(time_expression_syntax=attributes.TimeExpressionSyntaxEnum.seconds)
+    with self.assertRaises(ValueError):
+      attributes.to_time_format(context, Fraction(-1, 2))
+    self.assertEqual(attributes.to_time_format(context, Fraction(0)), "0s")
+    self.assertEqual(attributes.to_time_format(context, Fraction(1, 3)), "0.333333s")
+    self.assertEqual(attributes.to_time_format(context, Fraction(9999999, 10000000)), "1s")
+
   def test_clock_time(self):
     ttml_doc_str = """<?xml version="1.0" encoding="UTF-8"?>
     <tt xml:lang="en" xmlns="http://www.w3.org/ns/ttml" >
