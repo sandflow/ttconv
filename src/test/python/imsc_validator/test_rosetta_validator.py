@@ -30,6 +30,7 @@ import os
 import re
 import unittest
 import typing
+from xml.parsers import expat
 
 from ttconv.imsc.validator.event_handler import EventHandler
 import ttconv.imsc.validator.rosetta.styles as styles
@@ -396,6 +397,20 @@ def _read_example(name: str) -> str:
   with open(os.path.join(EXAMPLES_DIR, name), encoding="utf-8") as f:
     return f.read()
 
+def _expected_errors(doc: str) -> typing.List[str]:
+  expectations = []
+
+  def read_comment(comment):
+    for line in comment.splitlines():
+      key, _, value = line.strip().partition(":")
+      if key == "EXPECT" and value.strip():
+        expectations.append(value.strip())
+
+  parser = expat.ParserCreate()
+  parser.CommentHandler = read_comment
+  parser.Parse(doc, True)
+  return expectations
+
 class RosettaExampleTests(unittest.TestCase):
   '''Tests against the example documents in EXAMPLES_DIR
 
@@ -420,6 +435,11 @@ class RosettaExampleTests(unittest.TestCase):
         self.assertEqual([w for w in handler.warnings if w != "ittm:altText element is deprecated"], [])
         self.assertTrue(result)
 
+  def test_expected_errors(self):
+    doc = ("<!-- EXPECT: first --><tt>EXPECT: subtitle text</tt><!-- EXPECT: -->"
+           "<!--\r\n  EXPECT: second: detail\r\n  EXPECT: third\r\n-->")
+    self.assertEqual(_expected_errors(doc), ["first", "second: detail", "third"])
+
   def test_invalid_examples(self):
     # each file in INVALID_EXAMPLES_DIR states the errors that it must produce in `EXPECT:` comments, one per line. A file
     # that is not valid IMSC 1.1 expects the IMSC 1.1 errors, since validation stops before the Rosetta constraints.
@@ -429,7 +449,7 @@ class RosettaExampleTests(unittest.TestCase):
       with self.subTest(name):
         with open(os.path.join(INVALID_EXAMPLES_DIR, name), encoding="utf-8", newline="") as f:
           doc = f.read()
-        expectations = re.findall(r"EXPECT: ([^\r\n]*)", doc)
+        expectations = _expected_errors(doc)
         self.assertNotEqual(expectations, [], "missing EXPECT comment")
         result, errors = _validate(doc)
         self.assertFalse(result)
