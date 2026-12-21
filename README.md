@@ -122,9 +122,10 @@ Default: `None`
 
 #### time_format
 
-`"time_format": "frames" | "clock_time" | "clock_time_with_frames"`
+`"time_format": "frames" | "clock_time" | "clock_time_with_frames" | "seconds"`
 
-Specifies whether the TTML time expressions are in frames (`f`), `HH:MM:SS.mmm` or `HH:MM:SS:FF`
+Specifies whether the TTML time expressions are in frames (`f`), `HH:MM:SS.mmm`, `HH:MM:SS:FF` or seconds (`s`).
+`"seconds"` rounds to the nearest microsecond and omits trailing fractional zeros (e.g. `1.2443s`).
 
 Default: `"frames"` if `"fps"` is specified, `"clock_time"` otherwise
 

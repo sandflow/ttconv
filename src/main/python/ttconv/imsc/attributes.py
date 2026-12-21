@@ -460,6 +460,7 @@ class TemporalAttributeParsingContext:
 class TimeExpressionSyntaxEnum(Enum):
   """IMSC time expression configuration values"""
   frames = "frames"
+  seconds = "seconds"
   clock_time = "clock_time"
   clock_time_with_frames = "clock_time_with_frames"
 
@@ -469,6 +470,13 @@ class TemporalAttributeWritingContext:
   time_expression_syntax: TimeExpressionSyntaxEnum = TimeExpressionSyntaxEnum.clock_time
 
 def to_time_format(context: TemporalAttributeWritingContext, time: Fraction) -> str:
+  if context.time_expression_syntax is TimeExpressionSyntaxEnum.seconds:
+    if time < 0:
+      raise ValueError("Seconds must not be less than zero")
+    # Round the full offset before splitting to carry into the next second.
+    seconds, micros = divmod(round(time * 1_000_000), 1_000_000)
+    return f"{seconds}.{micros:06d}".rstrip("0").rstrip(".") + "s"
+
   if context.time_expression_syntax is TimeExpressionSyntaxEnum.clock_time or context.frame_rate is None:
     return str(ClockTime.from_seconds(time))
 
