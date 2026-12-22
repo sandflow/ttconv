@@ -680,6 +680,46 @@ class ContentDocument1Test(unittest.TestCase):
     self.assertEqual(len(isd), 0)
 
 
+class TimedChildrenTest(unittest.TestCase):
+
+  @staticmethod
+  def _document(intervals):
+    doc = model.ContentDocument()
+    body = model.Body(doc)
+    doc.set_body(body)
+    div = model.Div(doc)
+    div.set_begin(Fraction(1, 3))
+    body.push_child(div)
+    for i, (begin, end) in enumerate(intervals):
+      p = model.P(doc)
+      p.set_begin(Fraction(begin))
+      if end is not None:
+        p.set_end(Fraction(end))
+      div.push_child(p)
+      span = model.Span(doc)
+      span.push_child(model.Text(doc, str(i)))
+      p.push_child(span)
+    return doc
+
+  def test_cached_activity(self):
+    for intervals in (
+      [(0, 2), (1, 2), (2, 3), (2, 4), (5, None)],
+      [(0, 4), (1, 2), (2, 3)],
+      [(2, 3), (0, 2), (1, 4)],
+      [(0, None), (1, 2), (2, None)],
+    ):
+      doc = self._document(intervals)
+      times = ISD.significant_times(doc)
+      # Query out of order, including exact starts, exclusive ends and gaps.
+      for t in (5, 1, 4, 0, 2, 3, Fraction(3, 2), 6):
+        with self.subTest(intervals=intervals, t=t):
+          isd = ISD.from_model(doc, Fraction(1, 3) + t, times)
+          actual = [p[0][0].get_text() for r in isd.iter_regions() for b in r for d in b for p in d]
+          expected = [str(i) for i, (start, end) in enumerate(intervals)
+                      if start <= t and (end is None or t < end)]
+          self.assertEqual(actual, expected)
+
+
 class DefaultRegion(unittest.TestCase):
 
   def test_default_region(self):

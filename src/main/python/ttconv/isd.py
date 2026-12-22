@@ -27,6 +27,7 @@
 
 from __future__ import annotations
 
+from bisect import bisect_right
 import inspect
 import typing
 import numbers
@@ -76,6 +77,36 @@ class SignificantTimes:
     """
     return self._sig_times
 
+class _TimedChildren(typing.NamedTuple):
+  """Direct children of a div whose starts and ends are both in document order."""
+  children: typing.Tuple[model.ContentElement, ...]
+  starts: typing.Tuple[Fraction, ...]
+  ends: typing.Tuple[Fraction, ...]
+
+  @classmethod
+  def from_div(cls, div, intervals):
+    children, starts, ends = [], [], []
+    for child in div:
+      begin, end = intervals[child]
+      if starts and begin < starts[-1]:
+        return None
+      if end is None:
+        # A final unbounded child never contributes to the count of expired children.
+        if child is not div.last_child():
+          return None
+      else:
+        if ends and end < ends[-1]:
+          return None
+        ends.append(end)
+      starts.append(begin)
+      children.append(child)
+    return cls(tuple(children), tuple(starts), tuple(ends))
+
+  def active_at(self, offset):
+    # A cue is active at its start, but not at its end. Overlap is allowed.
+    return self.children[bisect_right(self.ends, offset):bisect_right(self.starts, offset)]
+
+
 @dataclass(frozen=True)
 class _SingleRegionDocumentCache:
   """Cache for a single region document.
@@ -87,6 +118,7 @@ class _SingleRegionDocumentCache:
   interval_cache: typing.Mapping[model.ContentElement, typing.Tuple[Fraction, Fraction]]
   doc: model.ContentDocument
   content_intervals: typing.Optional[DisjointIntervals]
+  timed_children: typing.Mapping[model.Div, _TimedChildren]
 
 ISD_NO_MULTIPROC_ENV = "ISD_NO_MULTIPROC"
 
@@ -322,6 +354,11 @@ class ISD(model.Document):
       for child_element in iter(element):
         compute_sig_times(interval_cache, content_intervals, s_times, child_element, begin_time, end_time)
 
+      if isinstance(element, model.Div) and element.first_child() is not element.last_child():
+        index = _TimedChildren.from_div(element, interval_cache)
+        if index is not None:
+          timed_children[element] = index
+
     single_regions_docs = []
 
     s_times = set()
@@ -340,6 +377,7 @@ class ISD(model.Document):
     for cached_doc in single_regions_docs:
 
       interval_cache = {}
+      timed_children = {}
 
       content_intervals = DisjointIntervals()
 
@@ -356,7 +394,8 @@ class ISD(model.Document):
       cache.append(_SingleRegionDocumentCache(
         interval_cache,
         cached_doc,
-        content_intervals
+        content_intervals,
+        timed_children
         ))
 
     return SignificantTimes(sorted(s_times), tuple(cache))
@@ -374,7 +413,7 @@ class ISD(model.Document):
 
     isd = ISD(doc)
 
-    cache = (_SingleRegionDocumentCache({}, doc, None),) if sig_times is None else sig_times.cache()
+    cache = (_SingleRegionDocumentCache({}, doc, None, {}),) if sig_times is None else sig_times.cache()
 
     for cached_doc in cache:
       if cached_doc.content_intervals is not None:
@@ -387,12 +426,12 @@ class ISD(model.Document):
 
       if regions:
         for region in regions:
-          isd_region = ISD._process_element(cached_doc.interval_cache, activity_cache, isd, offset, region, None, None, None, None, region)
+          isd_region = ISD._process_element(cached_doc, activity_cache, isd, offset, region, None, None, None, None, region)
           if isd_region is not None:
             isd.put_region(isd_region)
       else:
         default_region = model.Region(ISD.DEFAULT_REGION_ID, doc)
-        isd_region = ISD._process_element(cached_doc.interval_cache, activity_cache, isd, offset, None, None, None, None, None, default_region)
+        isd_region = ISD._process_element(cached_doc, activity_cache, isd, offset, None, None, None, None, None, default_region)
         if isd_region is not None:
           isd.put_region(isd_region)
 
@@ -453,7 +492,7 @@ class ISD(model.Document):
 
   @staticmethod
   def _process_element(
-      interval_cache,
+      cache: _SingleRegionDocumentCache,
       activity_cache,
       isd: ISD,
       absolute_offset: Fraction,
@@ -476,6 +515,7 @@ class ISD(model.Document):
 
     # compute the temporal extent of the element, hopefully from the cache
 
+    interval_cache = cache.interval_cache
     element_interval = interval_cache.get(element)
 
     if element_interval is None:
@@ -645,7 +685,7 @@ class ISD(model.Document):
 
       if doc.get_body() is not None:
         isd_body_element = ISD._process_element(
-          interval_cache,
+          cache,
           activity_cache,
           isd,
           absolute_offset,
@@ -662,9 +702,10 @@ class ISD(model.Document):
 
     else:
 
-      for child_element in element:
+      index = cache.timed_children.get(element)
+      for child_element in (element if index is None else index.active_at(absolute_offset)):
         isd_element_child = ISD._process_element(
-              interval_cache,
+              cache,
               activity_cache,
               isd,
               absolute_offset,
