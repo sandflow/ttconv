@@ -1062,7 +1062,7 @@ class ContentElement(TTMLElement):
     return None
 
   @staticmethod
-  def _is_anonymous_span(span: model.Span) -> bool:
+  def _is_anonymous_span(span: model.ContentElement) -> bool:
     """Only unwrap a single text node that inherits its parent's context."""
     return (
       isinstance(span.first_child(), model.Text)
@@ -1074,14 +1074,6 @@ class ContentElement(TTMLElement):
       and next(span.iter_styles(), None) is None
       and next(span.iter_animation_steps(), None) is None
     )
-
-  @staticmethod
-  def _write_text(parent, previous, parts):
-    """ElementTree stores leading text on the parent and following text on the preceding child."""
-    if previous is None:
-      parent.text = "".join(parts)
-    else:
-      previous.tail = "".join(parts)
 
   # pylint: disable=too-many-branches
 
@@ -1147,10 +1139,19 @@ class ContentElement(TTMLElement):
       last_child_element = None
       text = []
 
+      def flush_text():
+        # ElementTree stores text before the first child on the parent, and later text on the preceding child.
+        if text:
+          if last_child_element is None:
+            xml_element.text = "".join(text)
+          else:
+            last_child_element.tail = "".join(text)
+          text.clear()
+
       for child in model_element:
         # Only unwrap paragraph text. A nested span can reset non-inherited styles
         # such as backgroundColor, even when it carries no attributes.
-        if imsc_class is PElement and isinstance(child, model.Span) and ContentElement._is_anonymous_span(child):
+        if imsc_class is PElement and ContentElement._is_anonymous_span(child):
           child = child.first_child()
 
         if isinstance(child, model.Text):
@@ -1159,14 +1160,11 @@ class ContentElement(TTMLElement):
 
         child_element = ContentElement.from_model(ctx, child)
         if child_element is not None:
-          if text:
-            ContentElement._write_text(xml_element, last_child_element, text)
-            text.clear()
+          flush_text()
           xml_element.append(child_element)
           last_child_element = child_element
 
-      if text:
-        ContentElement._write_text(xml_element, last_child_element, text)
+      flush_text()
 
     return xml_element
 
