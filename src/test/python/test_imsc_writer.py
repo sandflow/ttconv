@@ -69,6 +69,67 @@ class ReaderWriterTest(unittest.TestCase):
     with open(file_path, "wb") as f:
       f.write(reparsed.toprettyxml(indent="  ", encoding="utf-8"))
 
+  def test_anonymous_spans_in_mixed_content(self):
+    root = et.fromstring(
+      '<tt xmlns="http://www.w3.org/ns/ttml" xmlns:tts="http://www.w3.org/ns/ttml#styling" xml:lang="en">'
+      '<body><div><p>One <span>&amp; </span><span tts:fontStyle="italic">two</span>'
+      '<span> three</span>!<br/>Four <span>more</span></p></div></body></tt>'
+    )
+    doc = imsc_reader.to_model(et.ElementTree(root))
+    p = imsc_writer.from_model(doc).find(".//{" + xml_ns.TTML + "}p")
+    self.assertEqual(p.text, "One & ")
+    self.assertEqual(len(p), 2)
+    self.assertEqual(p[0].get("{" + xml_ns.TTS + "}fontStyle"), "italic")
+    self.assertEqual(p[0].text, "two")
+    self.assertEqual(p[0].tail, " three!")
+    self.assertEqual(p[1].tag, "{" + xml_ns.TTML + "}br")
+    self.assertEqual(p[1].tail, "Four more")
+
+  def test_nested_span_keeps_its_own_background(self):
+    root = et.fromstring(
+      '<tt xmlns="http://www.w3.org/ns/ttml" xmlns:tts="http://www.w3.org/ns/ttml#styling" xml:lang="en">'
+      '<body><div><p><span tts:backgroundColor="red">A<span>B</span>C</span></p></div></body></tt>'
+    )
+    doc = imsc_reader.to_model(et.ElementTree(root))
+    outer = imsc_writer.from_model(doc).find(".//{" + xml_ns.TTML + "}span")
+    self.assertEqual(outer.text, "A")
+    self.assertEqual(outer[0].text, "B")
+    self.assertEqual(outer[0].tail, "C")
+
+  def test_adjacent_text_nodes(self):
+    doc = model.ContentDocument()
+    body = model.Body(doc)
+    doc.set_body(body)
+    div = model.Div(doc)
+    body.push_child(div)
+    p = model.P(doc)
+    div.push_child(p)
+    span = model.Span(doc)
+    p.push_child(span)
+    for child in (model.Text(doc, "A"), model.Text(doc, "B"), model.Br(doc),
+                  model.Text(doc, "C"), model.Text(doc, "D")):
+      span.push_child(child)
+
+    output = imsc_writer.from_model(doc).find(".//{" + xml_ns.TTML + "}span")
+    self.assertEqual(output.text, "AB")
+    self.assertEqual(output[0].tail, "CD")
+
+  def test_preserve_non_anonymous_spans(self):
+    root = et.fromstring(
+      '<tt xmlns="http://www.w3.org/ns/ttml" xmlns:tts="http://www.w3.org/ns/ttml#styling" xml:lang="en">'
+      '<head><layout><region xml:id="r"/></layout></head><body><div><p>'
+      '<span>A</span><span begin="1s">B</span><span end="2s">C</span>'
+      '<span xml:space="preserve"> D </span><span xml:lang="fr">E</span><span region="r">F</span>'
+      '<span><set begin="1s" tts:color="red"/>G</span></p></div></body></tt>'
+    )
+    doc = imsc_reader.to_model(et.ElementTree(root))
+    # The reader does not import xml:id on content elements.
+    doc.get_body()[0][0][0].set_id("s")
+    p = imsc_writer.from_model(doc).find(".//{" + xml_ns.TTML + "}p")
+    self.assertEqual(p[0].get(attributes.XMLIDAttribute.qn), "s")
+    self.assertEqual([s.text for s in p], ["A", "B", "C", " D ", "E", "F", "G"])
+    self.assertEqual(p[-1][0].tag, "{" + xml_ns.TTML + "}set")
+
   def test_default_ns(self):
     """Confirm that the tt ns is the default namespace"""
     file_to_parse = "src/test/resources/ttml/imsc-tests/imsc1/ttml/animation/Animation001.ttml"
