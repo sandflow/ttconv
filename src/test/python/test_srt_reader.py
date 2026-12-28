@@ -291,6 +291,60 @@ Hello <font color='blue'>my</font> name is Bob
     else:
       self.fail()
 
+  def test_unknown_color(self):
+    # a color that parse_color does not know must not abort the conversion,
+    # and the text after the font tag must stay outside any span it opened
+    f = io.StringIO(r"""1
+00:02:16,612 --> 00:02:19,376
+Hello <font color='orange'>my</font> name is <b>Bob</b>
+""")
+    doc = to_model(f)
+    self.assertIsNotNone(doc)
+    text_content = ""
+    for e in doc.get_body().dfs_iterator():
+      if isinstance(e, model.Text):
+        text_content += e.get_text()
+    self.assertEqual(text_content, "Hello my name is Bob")
+    for e in doc.get_body().dfs_iterator():
+      if e.get_style(styles.StyleProperties.FontWeight) == styles.FontWeightType.bold:
+        break
+    else:
+      self.fail()
+
+  def test_font_without_color_and_unknown_tag(self):
+    f = io.StringIO(r"""1
+00:02:16,612 --> 00:02:19,376
+<b>Hello <font face='Arial'>my</font> <foo>name</foo> is</b> Bob
+""")
+    doc = to_model(f)
+    self.assertIsNotNone(doc)
+    text_content = ""
+    for e in doc.get_body().dfs_iterator():
+      if isinstance(e, model.Text):
+        text_content += e.get_text()
+    self.assertEqual(text_content, "Hello my name is Bob")
+    # "Bob" is after </b>, so it must not be inside the bold span
+    for e in doc.get_body().dfs_iterator():
+      if isinstance(e, model.Text) and e.get_text() == " Bob":
+        self.assertIsNone(
+          e.parent().parent().get_style(styles.StyleProperties.FontWeight)
+        )
+        break
+    else:
+      self.fail()
+
+  def test_br_tag(self):
+    f = io.StringIO(r"""1
+00:02:16,612 --> 00:02:19,376
+Hello<br>World<br/>again
+""")
+    doc = to_model(f)
+    p_children = list(doc.get_body().first_child().first_child())
+    self.assertEqual(
+      [type(child) for child in p_children],
+      [model.Span, model.Br, model.Span, model.Br, model.Span]
+    )
+
   def test_multiline_tags(self):
     f = io.StringIO(r"""1
 00:02:16,612 --> 00:02:19,376
