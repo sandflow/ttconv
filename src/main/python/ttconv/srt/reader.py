@@ -145,47 +145,71 @@ class _TextParser(HTMLParser):
 
   def __init__(self, paragraph: model.P, line_number: int) -> None:
     self.line_num: int = line_number
-    self.tag_stack: typing.List[str] = []
+    # each entry is the tag name and whether a span was pushed for it, so
+    # that a tag that is ignored still balances its closing tag
+    self.tag_stack: typing.List[typing.Tuple[str, bool]] = []
     self.parent: model.ContentElement = paragraph
     super().__init__()
 
   def handle_starttag(self, tag, attrs):
+    tag = tag.lower()
 
-    span = model.Span(self.parent.get_doc())
-    self.parent.push_child(span)
-    self.parent = span
+    if tag == "br":
+      self.parent.push_child(model.Br(self.parent.get_doc()))
+      return
 
-    if tag.lower() in ("b"):
-      span.set_style(styles.StyleProperties.FontWeight, styles.FontWeightType.bold)
-    elif tag.lower() in ("i"):
-      span.set_style(styles.StyleProperties.FontStyle, styles.FontStyleType.italic)
-    elif tag.lower() in ("u"):
-      span.set_style(styles.StyleProperties.TextDecoration, styles.TextDecorationType(underline=True))
-    elif tag.lower() == "font":
+    style_prop = None
+    style_value = None
+
+    if tag == "b":
+      style_prop = styles.StyleProperties.FontWeight
+      style_value = styles.FontWeightType.bold
+    elif tag == "i":
+      style_prop = styles.StyleProperties.FontStyle
+      style_value = styles.FontStyleType.italic
+    elif tag == "u":
+      style_prop = styles.StyleProperties.TextDecoration
+      style_value = styles.TextDecorationType(underline=True)
+    elif tag == "font":
       for attr in attrs:
         if attr[0] == "color":
-          color = parse_color(attr[1])
+          try:
+            style_value = parse_color(attr[1]) if attr[1] else None
+          except ValueError:
+            style_value = None
+          if style_value is None:
+            LOGGER.warning("Unknown color %s at line %s", attr[1], self.line_num)
           break
       else:
         LOGGER.warning("Font tag without a color attribute at line %s", self.line_num)
+
+      if style_value is None:
+        self.tag_stack.append((tag, False))
         return
 
-      if color is None:
-        LOGGER.warning("Unknown color %s at line %s", attrs["color"], self.line_num)
-        return
-
-      span.set_style(styles.StyleProperties.Color, color)
-
+      style_prop = styles.StyleProperties.Color
     else:
       LOGGER.warning("Unknown tag %s at line %s", tag, self.line_num)
+      self.tag_stack.append((tag, False))
       return
 
-    self.tag_stack.append(tag.lower())
+    span = model.Span(self.parent.get_doc())
+    span.set_style(style_prop, style_value)
+    self.parent.push_child(span)
+    self.parent = span
+    self.tag_stack.append((tag, True))
+
+  def handle_startendtag(self, tag, attrs):
+    if tag.lower() == "br":
+      self.handle_starttag(tag, attrs)
+    else:
+      super().handle_startendtag(tag, attrs)
 
   def handle_endtag(self, tag):
     if len(self.tag_stack) > 0:
-      self.parent = self.parent.parent()
-      opened_tag = self.tag_stack.pop()
+      opened_tag, span_pushed = self.tag_stack.pop()
+      if span_pushed:
+        self.parent = self.parent.parent()
       if opened_tag != tag.lower():
         LOGGER.error("Closing tag <%s> at line %s does not match closet opened tag <%s>", tag, self.line_num, opened_tag)
     else:
