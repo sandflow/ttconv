@@ -107,6 +107,17 @@ class SmpteTimeCodesTest(unittest.TestCase):
     self.assertEqual(Fraction(111582, Fraction(30000, 1001)), time_code.to_temporal_offset())
     self.assertEqual("01:02:03;04", str(time_code))
 
+  def test_reject_invalid_time_code_format(self):
+    for value in ("00.00;22:00", "00;00;22.00", "00:00:22x00",
+                  "00:00:22.000", "00:00:22:00extra"):
+      with self.subTest(value=value), self.assertRaises(ValueError):
+        SmpteTimeCode.parse(value, FPS_29_97)
+
+  def test_parse_comma_drop_frame_time_code(self):
+    for value in ("00:00:22,04", "00,00,22,04"):
+      with self.subTest(value=value):
+        self.assertEqual("00:00:22;04", str(SmpteTimeCode.parse(value, FPS_29_97)))
+
   def test_time_code_frames_conversion(self):
     time_code = SmpteTimeCode.from_frames(1795, FPS_30)
     self.assertEqual("00:00:59:25", str(time_code))

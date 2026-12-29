@@ -66,6 +66,7 @@ class SccLineTest(unittest.TestCase):
   def test_scc_line_from_invalid_str(self):
     self.assertIsNone(SccLine.from_str(""))
     self.assertIsNone(SccLine.from_str("Hello world!"))
+    self.assertIsNone(SccLine.from_str("00.00;22:00\t9420 9420"))
 
   def test_scc_line_from_str_with_unknown_style(self):
     line_str = "01:03:27:29	"
