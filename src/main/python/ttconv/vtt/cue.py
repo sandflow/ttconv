@@ -166,8 +166,8 @@ class VttCue:
 
     t += "\n"
 
-    # cue body
+    # cue body, which cannot contain "-->"
     if self._text:
-      t += self._text + "\n"
+      t += self._text.replace("-->", "--&gt;") + "\n"
 
     return t
