@@ -27,6 +27,7 @@
 
 from __future__ import annotations
 import dataclasses
+import html
 import logging
 from fractions import Fraction
 from typing import Dict, Iterator, List, Optional
@@ -154,7 +155,7 @@ class VttContext:
         self._paragraphs[-1].append_text(style.UNDERLINE_TAG_IN)
         opened_underline = True
 
-      self._paragraphs[-1].append_text(element.get_text())
+      self._paragraphs[-1].append_text(html.escape(element.get_text(), quote=False))
 
       if opened_underline:
         self._paragraphs[-1].append_text(style.UNDERLINE_TAG_OUT)

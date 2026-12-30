@@ -27,6 +27,7 @@
 
 # pylint: disable=R0201,C0115,C0116,W0212
 
+import io
 import json
 import os
 import unittest
@@ -38,6 +39,7 @@ import ttconv.imsc.reader as imsc_reader
 import ttconv.scc.reader as scc_reader
 import ttconv.stl.reader as stl_reader
 from ttconv.vtt.config import VTTWriterConfiguration
+import ttconv.vtt.reader as vtt_reader
 import ttconv.vtt.writer as vtt_writer
 from ttconv.model import ContentDocument, Region, Body, Div, P, Span, Text, ContentElement
 from ttconv.style_properties import StyleProperties, DisplayType
@@ -659,6 +661,42 @@ STYLE
 00:00:01.000 --> 00:00:02.000
 <u>A</u>B<u>C</u>
 """)
+
+  def test_escaped_text(self):
+    ttml_doc_str = """<?xml version="1.0" encoding="UTF-8"?>
+<tt xml:lang="en-US" xmlns="http://www.w3.org/ns/ttml" xmlns:tts="http://www.w3.org/ns/ttml#styling">
+  <body>
+    <div>
+      <p begin="00:00:01:00" end="00:00:02:00">I &lt;3 <span tts:fontStyle="italic">R&amp;D</span></p>
+      <p begin="00:00:02:00" end="00:00:03:00">a --&gt; b &amp;lt; c</p>
+    </div>
+  </body>
+</tt>"""
+
+    ttml_doc = et.ElementTree(et.fromstring(ttml_doc_str))
+    doc = imsc_reader.to_model(ttml_doc)
+
+    vtt_from_model = vtt_writer.from_model(doc)
+
+    self.assertEqual(vtt_from_model, """WEBVTT
+
+1
+00:00:01.000 --> 00:00:02.000
+I &lt;3 <i>R&amp;D</i>
+
+2
+00:00:02.000 --> 00:00:03.000
+a --&gt; b &amp;lt; c
+""")
+
+    # the text is unchanged when read back
+
+    texts = [
+      "".join(e.get_text() for e in p.dfs_iterator() if isinstance(e, Text))
+      for p in vtt_reader.to_model(io.StringIO(vtt_from_model)).get_body().dfs_iterator() if isinstance(p, P)
+    ]
+
+    self.assertEqual(texts, ["I <3 R&D", "a --> b &lt; c"])
 
 if __name__ == '__main__':
   unittest.main()
