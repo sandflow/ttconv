@@ -272,6 +272,20 @@ text alignment.
 
 Default: `"auto"`
 
+#### start_tc
+
+`"start_tc" : null | "HH:MM:SS:FF" | "HH:MM:SS;FF"`
+
+Subtracts a timecode from caption display times to undo the SCC writer's
+`start_tc` offset. The drop-frame mode must match the input. Captions can be
+transmitted before this timecode, but cannot be displayed before it.
+Use frame numbers 00–29. Drop-frame timecodes skip ;00 and ;01 at the
+start of each minute except every tenth minute. With this option enabled,
+a clock transition from hour 23 to 00 continues across midnight. Other
+backwards jumps are rejected.
+
+Default: `null` (keep the original times)
+
 ### SCC Writer configuration
 
 #### allow_reflow

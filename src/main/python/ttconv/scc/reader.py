@@ -28,6 +28,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from typing import Optional
 
 from ttconv.model import ContentDocument, Body, Div, CellResolutionType, ActiveAreaType
@@ -36,6 +37,7 @@ from ttconv.scc.caption_paragraph import SCC_SAFE_AREA_CELL_RESOLUTION_ROWS, \
 from ttconv.scc.config import SccReaderConfiguration
 from ttconv.scc.context import SccContext
 from ttconv.scc.line import SccLine
+from ttconv.time_code import FPS_29_97, SmpteTimeCode
 from ttconv.style_properties import StyleProperties, LengthType, GenericFontFamilyType
 
 LOGGER = logging.getLogger(__name__)
@@ -44,6 +46,17 @@ LOGGER = logging.getLogger(__name__)
 #
 # SCC reader
 #
+
+def _parse_start_tc(value: str) -> SmpteTimeCode:
+  """Validate the reader option without changing parsing of existing SCC files."""
+  if not isinstance(value, str) or not re.fullmatch(r"[0-9]{2}:[0-5][0-9]:[0-5][0-9][:;][0-2][0-9]", value):
+    raise ValueError("Expected start_tc in HH:MM:SS:FF or HH:MM:SS;FF format")
+
+  tc = SmpteTimeCode.parse(value, FPS_29_97)
+  if tc.is_drop_frame() and tc.get_minutes() % 10 and tc.get_seconds() == 0 and tc.get_frames() < 2:
+    raise ValueError("start_tc refers to a skipped drop-frame label")
+  return tc
+
 
 def to_model(scc_content: str, config: Optional[SccReaderConfiguration] = None, progress_callback=lambda _: None):
   """Converts a SCC document to the data model"""
@@ -85,6 +98,15 @@ def to_model(scc_content: str, config: Optional[SccReaderConfiguration] = None, 
   context.div.set_doc(document)
   body.push_child(context.div)
 
+  start_tc = None
+  if config is not None and config.start_tc is not None:
+    start_tc = _parse_start_tc(config.start_tc)
+    first_hour = None
+    previous_hour = start_tc.get_hours()
+    previous_frames = None
+    day_frames = SmpteTimeCode(24, 0, 0, 0, FPS_29_97, start_tc.is_drop_frame()).to_frames()
+    day_offset = 0
+
   lines = scc_content.splitlines()
   nb_lines = len(lines)
 
@@ -97,9 +119,41 @@ def to_model(scc_content: str, config: Optional[SccReaderConfiguration] = None, 
     if scc_line is None:
       continue
 
+    if start_tc is not None:
+      tc = scc_line.time_code
+      if tc.is_drop_frame() != start_tc.is_drop_frame():
+        raise ValueError("The drop-frame status of start_tc must match the SCC timecodes")
+
+      # Only unwrap an explicit 23 -> 00 transition. process() advances the
+      # line's clock for each word, so save the raw timestamp first.
+      if first_hour is None:
+        first_hour = tc.get_hours()
+      frames = tc.to_frames()
+      if previous_hour == 23 and tc.get_hours() == 0:
+        day_offset += day_frames
+      elif previous_frames is not None and frames < previous_frames:
+        raise ValueError("SCC timecodes are out of order")
+      previous_hour, previous_frames = tc.get_hours(), frames
+      if day_offset:
+        tc.add_frames(day_offset)
+
     scc_line.process(context)
 
   context.flush()
+
+  if start_tc is not None:
+    # Shift display times, not transmission times: a pop-on may load before start_tc.
+    offset = start_tc.to_temporal_offset()
+    midnight_preload = first_hour == 23 and start_tc.get_hours() == 0
+    for index, p in enumerate(context.div):
+      # A midnight pop-on may have been preloaded on the preceding day.
+      if index == 0 and midnight_preload and p.get_begin() >= day_frames / FPS_29_97:
+        offset += day_frames / FPS_29_97
+      if p.get_begin() < offset:
+        raise ValueError("A caption starts before start_tc")
+      p.set_begin(p.get_begin() - offset)
+      if p.get_end() is not None:
+        p.set_end(p.get_end() - offset)
 
   return document
 

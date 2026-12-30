@@ -35,6 +35,7 @@ from ttconv import model
 from ttconv.isd import ISD
 from ttconv.model import Br, P, ContentElement, CellResolutionType, Span
 from ttconv.scc.codes.attribute_codes import SccAttributeCode
+from ttconv.scc.config import SccReaderConfiguration
 from ttconv.scc.reader import to_model, to_disassembly
 from ttconv.style_properties import StyleProperties, CoordinateType, LengthType, FontStyleType, NamedColors, TextDecorationType, \
   StyleProperty, ExtentType, ColorType, DisplayAlignType, ShowBackgroundType
@@ -50,6 +51,79 @@ vestibulum nec vitae nisi.
 
 
 class SccReaderTest(unittest.TestCase):
+
+  # A pop-on caption is transmitted nine frames before its display time.
+  OFFSET_SCC = ("Scenarist_SCC V1.0\n\n"
+                "00:59:59;21\t9420 9420 94ae 94ae 9440 9440 c8e5 ecec ef80 942f 942f\n\n"
+                "01:00:02;29\t942c 942c")
+
+  def test_start_tc(self):
+    for separator in (";", ":"):
+      with self.subTest(separator=separator):
+        scc = self.OFFSET_SCC.replace(";", separator)
+        start = "01:00:00" + separator + "00"
+        config = SccReaderConfiguration.parse({"start_tc": start})
+        (div,) = to_model(scc, config).get_body()
+        (caption,) = div
+        self.assertEqual(caption.get_begin(), 0)
+        self.assertEqual(caption.get_end(), 89 / FPS_29_97)
+
+        (original,) = to_model(scc).get_body()
+        (unshifted,) = original
+        self.assertEqual(unshifted.get_begin(), SmpteTimeCode.parse(start, FPS_29_97).to_temporal_offset())
+
+  def test_start_tc_midnight(self):
+    wrapped = self.OFFSET_SCC.replace("00:59:59", "23:59:59").replace("01:00:02", "00:00:02")
+    for sep in (":", ";"):
+      for start, frames in (("23:59:59", 30), ("00:00:00", 0)):
+        with self.subTest(start=start, sep=sep):
+          config = SccReaderConfiguration(start_tc=start + sep + "00")
+          (div,) = to_model(wrapped.replace(";", sep), config).get_body()
+          (caption,) = div
+          self.assertEqual(caption.get_begin(), frames / FPS_29_97)
+          self.assertEqual(caption.get_end(), (frames + 89) / FPS_29_97)
+
+  def test_start_tc_open_ended_caption(self):
+    # The last caption may be preloaded before midnight with no later SCC line.
+    for hour in ("00", "23"):
+      with self.subTest(hour=hour):
+        start = "01:00:00;00" if hour == "00" else "00:00:00;00"
+        scc = self.OFFSET_SCC.split("01:00:02")[0].replace("00:59:59", hour + ":59:59")
+        (div,) = to_model(scc, SccReaderConfiguration(start_tc=start)).get_body()
+        (caption,) = div
+        self.assertEqual(caption.get_begin(), 0)
+        self.assertIsNone(caption.get_end())
+
+  def test_start_tc_first_line_after_midnight(self):
+    config = SccReaderConfiguration(start_tc="23:59:59;00")
+    scc = self.OFFSET_SCC.replace("00:59:59", "00:00:00").replace("01:00:02", "00:00:03")
+    (div,) = to_model(scc, config).get_body()
+    (caption,) = div
+    self.assertEqual(caption.get_begin(), 60 / FPS_29_97)
+    self.assertEqual(caption.get_end(), 149 / FPS_29_97)
+
+  def test_start_tc_invalid_labels(self):
+    for start in ("01x00x00x00", "01:00:00;00oops", "00:60:00;00", "00:59:60;00",
+                  "00:59:59;30", "00:01:00;00", "00:09:00;01", "00:00:00;00\n"):
+      with self.subTest(start=start), self.assertRaises(ValueError):
+        to_model(self.OFFSET_SCC, SccReaderConfiguration(start_tc=start))
+
+  def test_start_tc_valid_drop_frame_labels(self):
+    for start in ("00:01:00;02", "00:10:00;00", "00:10:00;01"):
+      with self.subTest(start=start):
+        (div,) = to_model(self.OFFSET_SCC, SccReaderConfiguration(start_tc=start)).get_body()
+        (caption,) = div
+        delta = SmpteTimeCode.parse("01:00:00;00", FPS_29_97).to_frames() - SmpteTimeCode.parse(start, FPS_29_97).to_frames()
+        self.assertEqual(caption.get_begin(), delta / FPS_29_97)
+
+  def test_start_tc_out_of_order(self):
+    with self.assertRaises(ValueError):
+      to_model(self.OFFSET_SCC.replace("01:00:02", "00:59:58"), SccReaderConfiguration(start_tc="00:00:00;00"))
+
+  def test_invalid_start_tc(self):
+    for start in ("invalid", "01:00:00:00", "01:00:00;01"):
+      with self.subTest(start=start), self.assertRaises(ValueError):
+        to_model(self.OFFSET_SCC, SccReaderConfiguration(start_tc=start))
 
   def check_caption(self, paragraph: P, caption_id: str, begin: str, end: Optional[str], *children):
     self.assertEqual(caption_id, paragraph.get_id())
