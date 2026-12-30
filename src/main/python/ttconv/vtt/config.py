@@ -46,3 +46,6 @@ class VTTWriterConfiguration(ModuleConfiguration):
 
   # outputs cue identifier
   cue_id: bool = field(default=True, metadata={"decoder": bool})
+
+  # combines adjacent cues with identical text and settings in the same region
+  merge_identical_cues: bool = field(default=False, metadata={"decoder": bool})
