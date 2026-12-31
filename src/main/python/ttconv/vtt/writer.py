@@ -154,7 +154,7 @@ class VttContext:
         self._paragraphs[-1].append_text(style.UNDERLINE_TAG_IN)
         opened_underline = True
 
-      self._paragraphs[-1].append_text(element.get_text())
+      self._paragraphs[-1].append_text(element.get_text().replace("&", "&amp;").replace("<", "&lt;"))
 
       if opened_underline:
         self._paragraphs[-1].append_text(style.UNDERLINE_TAG_OUT)
