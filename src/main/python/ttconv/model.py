@@ -144,7 +144,8 @@ class ContentElement:
 
     self.copy_to(new_element)
 
-    region = self.get_region()
+    # A detached clone only keeps explicit region associations.
+    region = self._region
 
     if region is not None:
       assert doc is not None
@@ -404,9 +405,16 @@ class ContentElement:
     self._region = region
 
   def get_region(self) -> typing.Optional[Region]:
-    '''Returns the region associated with the element, or None if the element is
-    not associated with any region.'''
-    return self._region
+    '''Returns the explicitly assigned region in a content document, the
+    containing region in an ISD, or None if there is no associated region.'''
+    if self._region is not None or isinstance(self._doc, ContentDocument):
+      return self._region
+
+    # ISD filters can move a subtree between regions.
+    ancestor = self.parent()
+    while ancestor is not None and not isinstance(ancestor, Region):
+      ancestor = ancestor.parent()
+    return ancestor
 
   # timing properties
 

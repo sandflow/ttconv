@@ -145,6 +145,35 @@ class ContentDocument0Test(unittest.TestCase):
     r_ids = sorted(r.get_id() for r in isd)
     self.assertSequenceEqual(r_ids, sorted(("r1", "r2")))
 
+  def test_region_references(self):
+    div1, div2 = self.doc.get_body()
+    div1.push_child(div2[0].clone())
+    div1[0][0].push_child(model.Br(self.doc))
+
+    for times in (None, ISD.significant_times(self.doc)):
+      snapshot = ISD.from_model(self.doc, 4, times)
+      self.assertEqual(len(snapshot), 2)
+      for region in snapshot:
+        self.assertIsNot(region, self.doc.get_region(region.get_id()))
+        self.assertIsNone(region.get_region())
+        for element in region[0].dfs_iterator():
+          self.assertIs(element.get_region(), region)
+
+      first = snapshot.get_region("r1")
+      moved = first[0][0]
+      moved.remove()
+      self.assertIsNone(moved.get_region())
+      snapshot.get_region("r2")[0].push_child(moved)
+      self.assertIs(moved[0].get_region(), snapshot.get_region("r2"))
+
+      later = ISD.from_model(self.doc, 9, times)
+      self.assertIsNone(later.get_region("r2"))
+      self.assertIsNot(later.get_region("r1"), first)
+      self.assertIs(later.get_region("r1")[0].get_region(), later.get_region("r1"))
+
+    self.assertIs(div1.get_region(), self.doc.get_region("r1"))
+    self.assertIsNone(div1[0].get_region())
+
   def test_significant_times(self):
     self.assertSequenceEqual(ISD.significant_times(self.doc), sorted((0, 2, 3, 9, 1, 10, 4)))
 
@@ -708,6 +737,8 @@ class DefaultRegion(unittest.TestCase):
     self.assertEqual(regions[0].get_id(), ISD.DEFAULT_REGION_ID)
 
     p = regions[0][0][0][0]
+    self.assertIs(p.get_region(), regions[0])
+    self.assertIsNone(p.clone().get_region())
 
     self.assertEqual(len(p), 1)
 
