@@ -152,6 +152,48 @@ Cool, got it, will do it by end of next week.
     vtt_from_model = vtt_writer.from_model(model, config)
     self.assertEqual(expected_vtt, vtt_from_model)
 
+  def test_merge_identical_cues_across_regions(self):
+    ttml = """<tt xmlns="http://www.w3.org/ns/ttml" xml:lang="en"
+        xmlns:tts="http://www.w3.org/ns/ttml#styling">
+      <head><layout>
+        <region xml:id="bottom" tts:origin="0% 70%" tts:extent="100% 25%" tts:displayAlign="after"/>
+        <region xml:id="side" tts:origin="5% 10%" tts:extent="20% 80%" tts:writingMode="tbrl"/>
+      </layout></head>
+      <body><div>
+        <p region="bottom" begin="1s" end="3s">First</p>
+        <p region="side" begin="2s" end="4s">Second</p>
+      </div></body>
+    </tt>"""
+    doc = imsc_reader.to_model(et.ElementTree(et.fromstring(ttml)))
+    config = VTTWriterConfiguration.parse(json.loads('{"line_position":true,"merge_identical_cues":true}'))
+    self.assertEqual(vtt_writer.from_model(doc, config), """WEBVTT
+
+1
+00:00:01.000 --> 00:00:03.000 line:95%,end
+First
+
+2
+00:00:02.000 --> 00:00:04.000 vertical:rl line:25%,end
+Second
+""")
+
+  def test_merge_identical_cues_preserves_changes_and_gaps(self):
+    ttml = """<tt xmlns="http://www.w3.org/ns/ttml" xml:lang="en"
+        xmlns:tts="http://www.w3.org/ns/ttml#styling">
+      <body><div>
+        <p begin="1s" end="2s">Same</p>
+        <p begin="2s" end="3s" tts:textAlign="center">Same</p>
+        <p begin="3s" end="4s" tts:textAlign="center" tts:fontStyle="italic">Same</p>
+        <p begin="5s" end="6s" tts:textAlign="center" tts:fontStyle="italic">Same</p>
+      </div></body>
+    </tt>"""
+    doc = imsc_reader.to_model(et.ElementTree(et.fromstring(ttml)))
+    config = VTTWriterConfiguration(text_align=True, merge_identical_cues=True, cue_id=False)
+    result = vtt_writer.from_model(doc, config)
+    self.assertEqual(result.count(" --> "), 4)
+    self.assertIn("00:00:03.000 --> 00:00:04.000 align:center\n<i>Same</i>", result)
+    self.assertIn("00:00:05.000 --> 00:00:06.000 align:center\n<i>Same</i>", result)
+
   def test_unbounded_final_regions(self):
     ttml = """<tt xmlns="http://www.w3.org/ns/ttml" xml:lang="en"
         xmlns:tts="http://www.w3.org/ns/ttml#styling">
@@ -173,6 +215,12 @@ Cool, got it, will do it by end of next week.
     self.assertEqual(result.count("00:00:02.000 --> 00:00:12.000"), 2)
     self.assertIn("First", result)
     self.assertIn("Second", result)
+
+    config.merge_identical_cues = True
+    result = vtt_writer.from_model(doc, config)
+    self.assertEqual(result.count(" --> "), 2)
+    self.assertIn("00:00:01.000 --> 00:00:12.000", result)
+    self.assertIn("00:00:02.000 --> 00:00:12.000", result)
 
   def test_vertical_position(self):
     ttml_doc_str = """<?xml version="1.0" encoding="UTF-8"?>

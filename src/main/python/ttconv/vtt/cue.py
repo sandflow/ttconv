@@ -115,6 +115,16 @@ class VttCue:
     """Return the WebVTT writing direction cue setting"""
     return self._writing_direction
 
+  def has_same_content(self, other: "VttCue") -> bool:
+    """Compare rendered cue text and settings, ignoring identifiers and timing."""
+    return (
+      self._text == other._text and
+      self._line == other._line and
+      self._linealign == other._linealign and
+      self._textalign == other._textalign and
+      self._writing_direction == other._writing_direction
+    )
+
   def is_only_whitespace_or_empty(self):
     """Returns whether the paragraph text contains only whitespace or is empty"""
     return len(self._text) == 0 or self._text.isspace()

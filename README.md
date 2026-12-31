@@ -261,6 +261,17 @@ Default: `false`
 
 Default: `true`
 
+#### merge_identical_cues
+
+`"merge_identical_cues" : true | false`
+
+If `true`, adjacent cues in the same region with identical text, markup and
+cue settings are combined. For example, with `line_position` enabled, a
+horizontal subtitle can remain a single cue while a vertical subtitle starts
+and ends. This also combines consecutive repetitions with no gap.
+
+Default: `false`
+
 ### SCC Reader configuration
 
 #### text_align

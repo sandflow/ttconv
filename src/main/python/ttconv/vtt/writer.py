@@ -50,9 +50,9 @@ class VttContext:
   """VTT writer context"""
 
   def __init__(self, config: VTTWriterConfiguration):
-    self._captions_counter: int = 0
     self._begin: Fraction = Fraction(0)
-    self._end: Fraction = Fraction(0)
+    self._end: Optional[Fraction] = None
+    self._active_cues: Dict[str, VttCue] = {}
     self._paragraphs: List[VttCue] = []
     self._css_classes: List[CssClass] = []
     self._colors_used: Dict[str, str] = {}
@@ -229,12 +229,10 @@ class VttContext:
       self._paragraphs[-1].append_text(style.RT_TAG_OUT)
       self._paragraphs[-1].append_text(style.RUBY_TAG_OUT)
 
-  def process_p(self, region: ISD.Region, element: model.P, begin: Fraction, end: Optional[Fraction]):
+  def process_p(self, region: ISD.Region, element: model.P, begin: Fraction, end: Optional[Fraction]) -> Optional[VttCue]:
     """Process p element"""
 
-    self._captions_counter += 1
-
-    cue = VttCue(self._captions_counter if self._config.cue_id else None)
+    cue = VttCue(len(self._paragraphs) + 1 if self._config.cue_id else None)
     cue.set_begin(begin)
     cue.set_end(end)
 
@@ -290,12 +288,22 @@ class VttContext:
     for elem in list(element):
       self.process_inline_element(elem, begin, end)
 
-    self._paragraphs[-1].normalize_eol()
+    cue.normalize_eol()
 
-    if self._paragraphs[-1].is_only_whitespace_or_empty():
+    if cue.is_only_whitespace_or_empty():
       LOGGER.debug("Removing empty paragraph.")
       self._paragraphs.pop()
-      self._captions_counter -= 1
+      return None
+
+    # A change in another region can split an otherwise continuous cue.
+    if self._config.merge_identical_cues and self._end == begin:
+      previous = self._active_cues.get(region.get_id())
+      if previous is not None and previous.has_same_content(cue):
+        previous.set_end(end)
+        self._paragraphs.pop()
+        return previous
+
+    return cue
 
   def add_isd(self, isd: ISD, begin: Fraction, end: Optional[Fraction]):
     """Converts and appends ISD content to VTT content"""
@@ -315,6 +323,7 @@ class VttContext:
     # process the ISD regions
 
     is_isd_empty = True
+    active_cues = {}
 
     for region in isd.iter_regions():
 
@@ -324,7 +333,12 @@ class VttContext:
       for body in region:
         for div in list(body):
           for p in list(div):
-            self.process_p(region, p, begin, end)
+            cue = self.process_p(region, p, begin, end)
+            if cue is not None:
+              active_cues[region.get_id()] = cue
+
+    self._active_cues = active_cues
+    self._begin, self._end = begin, end
 
     if is_isd_empty:
       LOGGER.debug("Skipping empty paragraph.")
@@ -332,13 +346,11 @@ class VttContext:
   def finish(self):
     """Set the default end time for all cues in the final unbounded ISD."""
 
-    # Each region may contribute a cue when line positions are preserved.
-    for cue in reversed(self._paragraphs):
-      if cue.get_end() is not None:
-        break
-
-      LOGGER.warning("Set a default end value to paragraph (begin + 10s).")
-      cue.set_end(cue.get_begin().to_seconds() + 10.0)
+    # A merged cue may have started before the final ISD.
+    for cue in self._active_cues.values():
+      if cue.get_end() is None:
+        LOGGER.warning("Set a default end value to paragraph (final ISD begin + 10s).")
+        cue.set_end(self._begin + 10)
 
   def style_block(self):
     """Generated CSS INLINE STYLE Block"""
