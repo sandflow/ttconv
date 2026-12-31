@@ -670,6 +670,7 @@ STYLE
       <p begin="00:00:01:00" end="00:00:02:00">I &lt;3 <span tts:fontStyle="italic">R&amp;D</span></p>
       <p begin="00:00:02:00" end="00:00:03:00">a --&gt; b &amp;lt; c</p>
       <p begin="00:00:03:00" end="00:00:04:00">&gt;&gt; ANNA: a <span>--</span><span>&gt;</span> b</p>
+      <p begin="00:00:04:00" end="00:00:05:00">3 &gt; 2</p>
     </div>
   </body>
 </tt>"""
@@ -692,6 +693,10 @@ a --&gt; b &amp;lt; c
 3
 00:00:03.000 --> 00:00:04.000
 >> ANNA: a --&gt; b
+
+4
+00:00:04.000 --> 00:00:05.000
+3 > 2
 """)
 
     # the text is unchanged when read back
@@ -701,7 +706,7 @@ a --&gt; b &amp;lt; c
       for p in vtt_reader.to_model(io.StringIO(vtt_from_model)).get_body().dfs_iterator() if isinstance(p, P)
     ]
 
-    self.assertEqual(texts, ["I <3 R&D", "a --> b &lt; c", ">> ANNA: a --> b"])
+    self.assertEqual(texts, ["I <3 R&D", "a --> b &lt; c", ">> ANNA: a --> b", "3 > 2"])
 
 if __name__ == '__main__':
   unittest.main()
